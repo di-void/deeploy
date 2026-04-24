@@ -12,6 +12,8 @@
     "db:seed": "node dist/db/seed.mjs"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1036.0",
+    "@aws-sdk/s3-request-presigner": "^3.1036.0",
     "@deeploy/api": "workspace:*",
     "@deeploy/db": "workspace:*",
     "@fastify/cors": "^11.1.0",

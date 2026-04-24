@@ -26,11 +26,45 @@ export type DeploymentDetails = DeploymentListItem & {
   logs: DeploymentLogItem[];
 };
 
+export type CreatePresignedZipUploadInput = {
+  filename: string;
+  contentType: string;
+};
+
+export type PresignedZipUpload = {
+  uploadUrl: string;
+  objectKey: string;
+  headers: Record<string, string>;
+  expiresInSeconds: number;
+};
+
+export type CreateZipDeploymentInput = {
+  originalFilename: string;
+  objectKey: string;
+  contentType: string;
+  sizeBytes: number;
+  projectName?: string;
+  region?: string;
+  buildCommand?: string;
+  startCommand?: string;
+};
+
+export type CreatedDeployment = {
+  deploymentId: string;
+  status: DeploymentRow["status"];
+};
+
 export type TRPCContext = {
   services: {
+    storage: {
+      createPresignedDeploymentUpload: (
+        input: CreatePresignedZipUploadInput,
+      ) => Promise<PresignedZipUpload>;
+    };
     deployments: {
       list: () => Promise<DeploymentListItem[]>;
       byId: (deploymentId: string) => Promise<DeploymentDetails | null>;
+      createZip: (input: CreateZipDeploymentInput) => Promise<CreatedDeployment>;
     };
   };
 };

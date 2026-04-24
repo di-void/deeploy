@@ -1,6 +1,14 @@
-import { desc, eq } from "drizzle-orm";
+import { randomUUID } from "node:crypto";
 
-import type { DeploymentDetails, DeploymentListItem, DeploymentLogItem } from "@deeploy/api";
+import { desc, eq, sql } from "drizzle-orm";
+
+import type {
+  CreateZipDeploymentInput,
+  CreatedDeployment,
+  DeploymentDetails,
+  DeploymentListItem,
+  DeploymentLogItem,
+} from "@deeploy/api";
 import { deploymentLogs, deployments } from "@deeploy/db";
 import type { DeploymentRow, DeploymentSourceType } from "@deeploy/db/types";
 
@@ -32,7 +40,10 @@ function mapSourceLabel(sourceType: DeploymentSourceType) {
   return sourceType === "git" ? "GitHub" : "ZIP Upload";
 }
 
-function mapCommitLabel(sourceType: DeploymentSourceType, gitCommitSha: string | null) {
+function mapCommitLabel(
+  sourceType: DeploymentSourceType,
+  gitCommitSha: string | null,
+) {
   if (sourceType === "zip") {
     return "manual";
   }
@@ -74,10 +85,63 @@ function mapLogLevel(level: string): DeploymentLogItem["cls"] {
   }
 }
 
+async function createDisplayId() {
+  const result = await db
+    .select({
+      nextValue: sql<number>`coalesce(max(cast(substring(${deployments.displayId} from 5) as integer)), 1048) + 1`,
+    })
+    .from(deployments);
+
+  return `DEP-${result[0]?.nextValue ?? 1049}`;
+}
+
 export async function listDeployments() {
-  const rows = await db.select().from(deployments).orderBy(desc(deployments.startedAt));
+  const rows = await db
+    .select()
+    .from(deployments)
+    .orderBy(desc(deployments.startedAt));
 
   return rows.map(mapDeployment);
+}
+
+export async function createZipDeployment(
+  input: CreateZipDeploymentInput,
+): Promise<CreatedDeployment> {
+  const now = new Date();
+  const deploymentId = randomUUID();
+  const displayId = await createDisplayId();
+  const summary = "ZIP upload received and queued for processing.";
+
+  await db.insert(deployments).values({
+    id: deploymentId,
+    displayId,
+    projectName: input.projectName ?? "my-application",
+    status: "building",
+    sourceType: "zip",
+    uploadedFilename: input.originalFilename,
+    region: input.region ?? "us-east-1",
+    buildCommand: input.buildCommand,
+    startCommand: input.startCommand,
+    summary,
+    startedAt: now,
+    createdAt: now,
+    updatedAt: now,
+  });
+
+  await db.insert(deploymentLogs).values({
+    id: randomUUID(),
+    deploymentId,
+    sequence: 1,
+    step: "upload",
+    level: "info",
+    message: `Upload finalized for ${input.originalFilename}`,
+    emittedAt: now,
+  });
+
+  return {
+    deploymentId: displayId,
+    status: "building",
+  };
 }
 
 export async function getDeploymentById(deploymentId: string) {

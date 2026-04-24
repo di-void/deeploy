@@ -2,16 +2,43 @@ import { z } from "zod";
 
 import { publicProcedure, router } from "./trpc.js";
 
+const MAX_ZIP_UPLOAD_SIZE_BYTES = 500 * 1024 * 1024;
+
+function isZipFilename(filename: string) {
+  return filename.trim().toLowerCase().endsWith(".zip");
+}
+
+const zipFilenameSchema = z.string().trim().min(1).refine(isZipFilename, {
+  message: "Only .zip uploads are supported",
+});
+
 export const submissionInputSchema = z.discriminatedUnion("source", [
   z.object({
     source: z.literal("zip"),
-    filename: z.string().min(1),
+    filename: zipFilenameSchema,
   }),
   z.object({
     source: z.literal("git"),
     url: z.string().url(),
   }),
 ]);
+
+const requestZipUploadInputSchema = z.object({
+  filename: zipFilenameSchema,
+  contentType: z.string().trim().min(1),
+  sizeBytes: z.number().int().positive().max(MAX_ZIP_UPLOAD_SIZE_BYTES),
+});
+
+const createZipDeploymentInputSchema = z.object({
+  originalFilename: zipFilenameSchema,
+  objectKey: z.string().trim().min(1),
+  contentType: z.string().trim().min(1),
+  sizeBytes: z.number().int().positive().max(MAX_ZIP_UPLOAD_SIZE_BYTES),
+  projectName: z.string().trim().min(1).optional(),
+  region: z.string().trim().min(1).optional(),
+  buildCommand: z.string().trim().min(1).optional(),
+  startCommand: z.string().trim().min(1).optional(),
+});
 
 const healthRouter = router({
   check: publicProcedure.query(() => ({
@@ -27,6 +54,17 @@ const deploymentsRouter = router({
     .query(async ({ ctx, input }) =>
       ctx.services.deployments.byId(input.deploymentId),
     ),
+  requestZipUpload: publicProcedure
+    .input(requestZipUploadInputSchema)
+    .mutation(async ({ ctx, input }) =>
+      ctx.services.storage.createPresignedDeploymentUpload({
+        filename: input.filename,
+        contentType: input.contentType,
+      }),
+    ),
+  createZip: publicProcedure
+    .input(createZipDeploymentInputSchema)
+    .mutation(async ({ ctx, input }) => ctx.services.deployments.createZip(input)),
 });
 
 export const appRouter = router({

@@ -15,6 +15,36 @@ services:
     volumes:
       - postgres-data:/var/lib/postgresql/data
 
+  minio:
+    image: minio/minio
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - minio-data:/data
+
+  minio-create-bucket:
+    image: minio/mc
+    depends_on:
+      - minio
+    restart: "no"
+    environment:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin
+      MINIO_BUCKET: deeploy-uploads
+    entrypoint:
+      - /bin/sh
+      - -c
+      - >-
+        until /usr/bin/mc alias set local http://minio:9000 $$MINIO_ROOT_USER $$MINIO_ROOT_PASSWORD;
+        do sleep 1; done;
+        /usr/bin/mc mb --ignore-existing local/$$MINIO_BUCKET;
+        /usr/bin/mc anonymous set private local/$$MINIO_BUCKET
+
   server:
     build:
       context: .
@@ -22,11 +52,19 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      minio-create-bucket:
+        condition: service_completed_successfully
     command: sh -c "pnpm db:migrate && pnpm start"
     environment:
       CORS_ORIGIN: http://localhost:3000
       DATABASE_URL: postgresql://postgres:postgres@postgres:5432/deeploy
       HOST: 0.0.0.0
+      MINIO_ACCESS_KEY: minioadmin
+      MINIO_BUCKET: deeploy-uploads
+      MINIO_ENDPOINT: minio
+      MINIO_PORT: 9000
+      MINIO_SECRET_KEY: minioadmin
+      MINIO_USE_SSL: "false"
       PORT: 4000
     ports:
       - "4000:4000"
@@ -44,3 +82,4 @@ services:
 
 volumes:
   postgres-data:
+  minio-data:

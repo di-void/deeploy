@@ -5,7 +5,12 @@ import Fastify from "fastify";
 import { appRouter, createTRPCContext } from "@deeploy/api";
 import { dbClient } from "./db/client.js";
 import { env } from "./env.js";
-import { getDeploymentById, listDeployments } from "./services/deployments.js";
+import {
+  createZipDeployment,
+  getDeploymentById,
+  listDeployments,
+} from "./services/deployments.js";
+import { storageService } from "./services/storage.js";
 
 export async function mountRoutes() {
   const app = Fastify({ logger: true });
@@ -23,9 +28,14 @@ export async function mountRoutes() {
       createContext: () =>
         createTRPCContext({
           services: {
+            storage: {
+              createPresignedDeploymentUpload:
+                storageService.createPresignedDeploymentUpload,
+            },
             deployments: {
               list: listDeployments,
               byId: getDeploymentById,
+              createZip: createZipDeployment,
             },
           },
         }),
