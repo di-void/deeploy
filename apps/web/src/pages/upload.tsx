@@ -1,14 +1,10 @@
 import { useNavigate } from "@tanstack/react-router";
-import type { ChangeEvent } from "react";
-import { useState } from "react";
+import { type ChangeEvent, useState } from "react";
 
 import { trpcClient } from "../trpc";
 
 const MAX_ZIP_UPLOAD_SIZE_BYTES = 500 * 1024 * 1024;
-const INITIAL_ENV_ROWS = [
-  { id: 1, key: "", value: "" },
-  { id: 2, key: "", value: "" },
-];
+const INITIAL_ENV_ROWS = [{ id: 1, key: "", value: "" }];
 
 const sourceButtonBaseClass =
   "flex-1 border px-4 py-3 text-center text-[11px] tracking-[0.08em] transition-colors disabled:cursor-not-allowed disabled:opacity-50";
@@ -26,11 +22,6 @@ const envInputClass =
 
 type SourceMode = "zip" | "git";
 type ZipErrorStage = "validation" | "presign" | "upload" | "deployment";
-type EnvRow = {
-  id: number;
-  key: string;
-  value: string;
-};
 
 const zipErrorLabels: Record<ZipErrorStage, string> = {
   validation: "Validation failed",
@@ -53,6 +44,35 @@ function getErrorMessage(error: unknown, fallback: string) {
 
 function isZipFilename(filename: string) {
   return filename.trim().toLowerCase().endsWith(".zip");
+}
+
+function isValidGithubRepoUrl(value: string) {
+  try {
+    const url = new URL(value);
+    const hostname = url.hostname.toLowerCase();
+
+    if (hostname !== "github.com" && hostname !== "www.github.com") {
+      return false;
+    }
+
+    if (url.search || url.hash) {
+      return false;
+    }
+
+    const segments = url.pathname.split("/").filter(Boolean);
+
+    if (segments.length !== 2) {
+      return false;
+    }
+
+    const owner = segments[0] ?? "";
+    const repoRaw = segments[1] ?? "";
+    const repo = repoRaw.replace(/\.git$/i, "");
+
+    return owner.length > 0 && repo.length > 0;
+  } catch {
+    return false;
+  }
 }
 
 function getSourceButtonClass(isActive: boolean) {
@@ -213,10 +233,8 @@ export function UploadPage() {
       return;
     }
 
-    try {
-      new URL(trimmedUrl);
-    } catch {
-      setGitError("Enter a valid project URL.");
+    if (!isValidGithubRepoUrl(trimmedUrl)) {
+      setGitError("Enter a valid GitHub repository URL.");
       return;
     }
 
@@ -320,7 +338,7 @@ export function UploadPage() {
                   Source URL
                 </div>
                 <label className="block">
-                  <div className={fieldLabelClass}>Project URL</div>
+                  <div className={fieldLabelClass}>GitHub Repository URL</div>
                   <input
                     className={inputClass}
                     type="text"
@@ -331,7 +349,7 @@ export function UploadPage() {
                   />
                 </label>
                 <div className="mt-3 text-[11px] leading-[1.7] text-ink-light">
-                  Paste the repository or project URL and Deeploy will queue it
+                  Paste a GitHub repository URL and Deeploy will queue it
                   straight into a deployment.
                 </div>
                 {gitError ? (

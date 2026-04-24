@@ -12,6 +12,42 @@ const zipFilenameSchema = z.string().trim().min(1).refine(isZipFilename, {
   message: "Only .zip uploads are supported",
 });
 
+function isValidGithubRepoUrl(value: string) {
+  try {
+    const url = new URL(value);
+    const hostname = url.hostname.toLowerCase();
+
+    if (hostname !== "github.com" && hostname !== "www.github.com") {
+      return false;
+    }
+
+    if (url.search || url.hash) {
+      return false;
+    }
+
+    const segments = url.pathname.split("/").filter(Boolean);
+
+    if (segments.length !== 2) {
+      return false;
+    }
+
+    const owner = segments[0] ?? "";
+    const repoRaw = segments[1] ?? "";
+    const repo = repoRaw.replace(/\.git$/i, "");
+
+    return owner.length > 0 && repo.length > 0;
+  } catch {
+    return false;
+  }
+}
+
+const githubRepoUrlSchema = z
+  .string()
+  .trim()
+  .refine(isValidGithubRepoUrl, {
+    message: "Enter a valid GitHub repository URL",
+  });
+
 export const submissionInputSchema = z.discriminatedUnion("source", [
   z.object({
     source: z.literal("zip"),
@@ -19,7 +55,7 @@ export const submissionInputSchema = z.discriminatedUnion("source", [
   }),
   z.object({
     source: z.literal("git"),
-    url: z.string().url(),
+    url: githubRepoUrlSchema,
   }),
 ]);
 
@@ -41,7 +77,7 @@ const createZipDeploymentInputSchema = z.object({
 });
 
 const createGitDeploymentInputSchema = z.object({
-  url: z.string().url(),
+  url: githubRepoUrlSchema,
   projectName: z.string().trim().min(1).optional(),
   region: z.string().trim().min(1).optional(),
 });

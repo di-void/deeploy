@@ -111,6 +111,16 @@ function deriveProjectNameFromRepoUrl(url: string) {
   }
 }
 
+function normalizeGithubRepoUrl(url: string) {
+  const parsed = new URL(url);
+  const segments = parsed.pathname.split("/").filter(Boolean);
+  const owner = segments[0] ?? "";
+  const repoRaw = segments[1] ?? "";
+  const repo = repoRaw.replace(/\.git$/i, "");
+
+  return `https://github.com/${owner}/${repo}`;
+}
+
 export async function listDeployments() {
   const rows = await db
     .select()
@@ -172,11 +182,12 @@ export async function createZipDeployment(
 export async function createGitDeployment(
   input: CreateGitDeploymentInput,
 ): Promise<CreatedDeployment> {
+  const normalizedUrl = normalizeGithubRepoUrl(input.url);
   const now = new Date();
   const deploymentId = randomUUID();
   const displayId = createDisplayId();
   const projectName =
-    input.projectName ?? deriveProjectNameFromRepoUrl(input.url);
+    input.projectName ?? deriveProjectNameFromRepoUrl(normalizedUrl);
   const summary = "Project URL received and queued for processing.";
 
   await db.insert(deployments).values({
@@ -185,7 +196,7 @@ export async function createGitDeployment(
     projectName,
     status: "building",
     sourceType: "git",
-    gitRepoUrl: input.url,
+    gitRepoUrl: normalizedUrl,
     region: input.region ?? "us-east-1",
     summary,
     startedAt: now,
@@ -196,12 +207,12 @@ export async function createGitDeployment(
   await db.insert(deploymentLogs).values({
     id: randomUUID(),
     deploymentId,
-    sequence: 1,
-    step: "clone",
-    level: "info",
-    message: `Repository queued from ${input.url}`,
-    emittedAt: now,
-  });
+      sequence: 1,
+      step: "clone",
+      level: "info",
+      message: `Repository queued from ${normalizedUrl}`,
+      emittedAt: now,
+    });
 
   return {
     deploymentId: displayId,
