@@ -152,7 +152,7 @@ export function DeploymentDetailsPage() {
           {deployment.logs.map((log) => (
             <div
               key={`${deployment.id}-${log.time}-${log.step}`}
-              className="grid grid-cols-[48px_100px_minmax(0,1fr)] gap-4 text-[12px] leading-[1.8] max-[640px]:grid-cols-1 max-[640px]:gap-1"
+              className="grid grid-cols-[148px_90px_minmax(0,1fr)] gap-4 text-[12px] leading-[1.8] max-[640px]:grid-cols-1 max-[640px]:gap-1"
             >
               <span className="text-ink-light">{log.time}</span>
               <span className="text-ink-mid">{log.step}</span>

@@ -40,6 +40,16 @@ const createZipDeploymentInputSchema = z.object({
   startCommand: z.string().trim().min(1).optional(),
 });
 
+const createGitDeploymentInputSchema = z.object({
+  url: z.string().url(),
+  projectName: z.string().trim().min(1).optional(),
+  region: z.string().trim().min(1).optional(),
+});
+
+const deleteUploadedObjectInputSchema = z.object({
+  objectKey: z.string().trim().min(1),
+});
+
 const healthRouter = router({
   check: publicProcedure.query(() => ({
     status: "OK!",
@@ -62,9 +72,15 @@ const deploymentsRouter = router({
         contentType: input.contentType,
       }),
     ),
+  deleteUploadedObject: publicProcedure
+    .input(deleteUploadedObjectInputSchema)
+    .mutation(async ({ ctx, input }) => ctx.services.storage.deleteObject(input.objectKey)),
   createZip: publicProcedure
     .input(createZipDeploymentInputSchema)
     .mutation(async ({ ctx, input }) => ctx.services.deployments.createZip(input)),
+  createGit: publicProcedure
+    .input(createGitDeploymentInputSchema)
+    .mutation(async ({ ctx, input }) => ctx.services.deployments.createGit(input)),
 });
 
 export const appRouter = router({

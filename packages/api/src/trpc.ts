@@ -49,9 +49,19 @@ export type CreateZipDeploymentInput = {
   startCommand?: string;
 };
 
+export type CreateGitDeploymentInput = {
+  url: string;
+  projectName?: string;
+  region?: string;
+};
+
 export type CreatedDeployment = {
   deploymentId: string;
   status: DeploymentRow["status"];
+};
+
+export type DeleteUploadedObjectInput = {
+  objectKey: string;
 };
 
 export type TRPCContext = {
@@ -60,11 +70,13 @@ export type TRPCContext = {
       createPresignedDeploymentUpload: (
         input: CreatePresignedZipUploadInput,
       ) => Promise<PresignedZipUpload>;
+      deleteObject: (objectKey: string) => Promise<void>;
     };
     deployments: {
       list: () => Promise<DeploymentListItem[]>;
       byId: (deploymentId: string) => Promise<DeploymentDetails | null>;
       createZip: (input: CreateZipDeploymentInput) => Promise<CreatedDeployment>;
+      createGit: (input: CreateGitDeploymentInput) => Promise<CreatedDeployment>;
     };
   };
 };

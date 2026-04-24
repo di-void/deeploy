@@ -8,6 +8,13 @@
       "when": 1776989904429,
       "tag": "0000_tricky_forge",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1777038599840,
+      "tag": "0001_classy_revanche",
+      "breakpoints": true
     }
   ]
 }

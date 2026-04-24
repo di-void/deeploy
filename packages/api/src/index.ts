@@ -1,6 +1,7 @@
 export { appRouter, submissionInputSchema } from "./router.js";
 export type { AppRouter } from "./router.js";
 export type {
+  CreateGitDeploymentInput,
   CreatePresignedZipUploadInput,
   CreateZipDeploymentInput,
   CreatedDeployment,

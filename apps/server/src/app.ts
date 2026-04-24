@@ -6,6 +6,7 @@ import { appRouter, createTRPCContext } from "@deeploy/api";
 import { dbClient } from "./db/client.js";
 import { env } from "./env.js";
 import {
+  createGitDeployment,
   createZipDeployment,
   getDeploymentById,
   listDeployments,
@@ -31,10 +32,12 @@ export async function mountRoutes() {
             storage: {
               createPresignedDeploymentUpload:
                 storageService.createPresignedDeploymentUpload,
+              deleteObject: storageService.deleteObject,
             },
             deployments: {
               list: listDeployments,
               byId: getDeploymentById,
+              createGit: createGitDeployment,
               createZip: createZipDeployment,
             },
           },

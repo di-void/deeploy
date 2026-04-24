@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
 
-import { desc, eq, sql } from "drizzle-orm";
+import { desc, eq } from "drizzle-orm";
 
 import type {
+  CreateGitDeploymentInput,
   CreateZipDeploymentInput,
   CreatedDeployment,
   DeploymentDetails,
@@ -13,6 +14,7 @@ import { deploymentLogs, deployments } from "@deeploy/db";
 import type { DeploymentRow, DeploymentSourceType } from "@deeploy/db/types";
 
 import { db } from "../db/client.js";
+import { storageService } from "./storage.js";
 
 const STATUS_TO_LOG_LEVEL: Record<string, DeploymentLogItem["cls"]> = {
   live: "success",
@@ -33,7 +35,7 @@ function formatStartedAt(startedAt: Date) {
   return startedAt
     .toISOString()
     .replace("T", " ")
-    .replace(/:\d{2}\.\d{3}Z$/, " UTC");
+    .replace(/\.\d{3}Z$/, " UTC");
 }
 
 function mapSourceLabel(sourceType: DeploymentSourceType) {
@@ -68,9 +70,11 @@ function mapDeployment(record: DeploymentRow): DeploymentListItem {
 }
 
 function mapLogTime(startedAt: Date, emittedAt: Date) {
-  const elapsedMs = Math.max(emittedAt.getTime() - startedAt.getTime(), 0);
-
-  return `${(elapsedMs / 1000).toFixed(2)}s`;
+  void startedAt;
+  return emittedAt
+    .toISOString()
+    .replace("T", " ")
+    .replace(/\.\d{3}Z$/, " UTC");
 }
 
 function mapLogLevel(level: string): DeploymentLogItem["cls"] {
@@ -85,14 +89,26 @@ function mapLogLevel(level: string): DeploymentLogItem["cls"] {
   }
 }
 
-async function createDisplayId() {
-  const result = await db
-    .select({
-      nextValue: sql<number>`coalesce(max(cast(substring(${deployments.displayId} from 5) as integer)), 1048) + 1`,
-    })
-    .from(deployments);
+function createDisplayId() {
+  const timestampPart = Date.now().toString(36).toUpperCase();
+  const randomPart = randomUUID().slice(0, 6).toUpperCase();
 
-  return `DEP-${result[0]?.nextValue ?? 1049}`;
+  return `DEP-${timestampPart}-${randomPart}`;
+}
+
+function deriveProjectNameFromRepoUrl(url: string) {
+  try {
+    const pathname = new URL(url).pathname.split("/").filter(Boolean);
+    const repoName = pathname[pathname.length - 1];
+
+    if (!repoName) {
+      return "my-application";
+    }
+
+    return repoName.replace(/\.git$/i, "") || "my-application";
+  } catch {
+    return "my-application";
+  }
 }
 
 export async function listDeployments() {
@@ -107,21 +123,70 @@ export async function listDeployments() {
 export async function createZipDeployment(
   input: CreateZipDeploymentInput,
 ): Promise<CreatedDeployment> {
+  try {
+    const now = new Date();
+    const deploymentId = randomUUID();
+    const displayId = createDisplayId();
+    const summary = "ZIP upload received and queued for processing.";
+
+    await db.insert(deployments).values({
+      id: deploymentId,
+      displayId,
+      projectName: input.projectName ?? "my-application",
+      status: "building",
+      sourceType: "zip",
+      uploadedFilename: input.originalFilename,
+      uploadedObjectKey: input.objectKey,
+      uploadedBucket: storageService.bucket,
+      uploadedContentType: input.contentType,
+      uploadedSizeBytes: input.sizeBytes,
+      region: input.region ?? "us-east-1",
+      buildCommand: input.buildCommand,
+      startCommand: input.startCommand,
+      summary,
+      startedAt: now,
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    await db.insert(deploymentLogs).values({
+      id: randomUUID(),
+      deploymentId,
+      sequence: 1,
+      step: "upload",
+      level: "info",
+      message: `Upload finalized for ${input.originalFilename}`,
+      emittedAt: now,
+    });
+
+    return {
+      deploymentId: displayId,
+      status: "building",
+    };
+  } catch (error) {
+    console.log("An error occurred", { error });
+    throw error;
+  }
+}
+
+export async function createGitDeployment(
+  input: CreateGitDeploymentInput,
+): Promise<CreatedDeployment> {
   const now = new Date();
   const deploymentId = randomUUID();
-  const displayId = await createDisplayId();
-  const summary = "ZIP upload received and queued for processing.";
+  const displayId = createDisplayId();
+  const projectName =
+    input.projectName ?? deriveProjectNameFromRepoUrl(input.url);
+  const summary = "Project URL received and queued for processing.";
 
   await db.insert(deployments).values({
     id: deploymentId,
     displayId,
-    projectName: input.projectName ?? "my-application",
+    projectName,
     status: "building",
-    sourceType: "zip",
-    uploadedFilename: input.originalFilename,
+    sourceType: "git",
+    gitRepoUrl: input.url,
     region: input.region ?? "us-east-1",
-    buildCommand: input.buildCommand,
-    startCommand: input.startCommand,
     summary,
     startedAt: now,
     createdAt: now,
@@ -132,9 +197,9 @@ export async function createZipDeployment(
     id: randomUUID(),
     deploymentId,
     sequence: 1,
-    step: "upload",
+    step: "clone",
     level: "info",
-    message: `Upload finalized for ${input.originalFilename}`,
+    message: `Repository queued from ${input.url}`,
     emittedAt: now,
   });
 

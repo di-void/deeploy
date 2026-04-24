@@ -10,11 +10,6 @@ const DEFAULT_UPLOAD_EXPIRATION_SECONDS = 15 * 60;
 const DEFAULT_FILENAME = "upload.zip";
 const MINIO_REGION = "us-east-1";
 
-export type StorageObjectMetadata = {
-  originalFilename: string;
-  uploadedAt: string;
-};
-
 export type CreatePresignedDeploymentUploadInput = {
   filename: string;
   contentType: string;
@@ -26,7 +21,6 @@ export type PresignedDeploymentUpload = {
   objectKey: string;
   headers: Record<string, string>;
   expiresInSeconds: number;
-  metadata: StorageObjectMetadata;
 };
 
 function buildStorageEndpoint() {
@@ -54,23 +48,6 @@ export function buildDeploymentObjectKey(filename: string, now = new Date()) {
   return `${DEPLOYMENT_OBJECT_PREFIX}/${year}/${month}/${day}/${randomUUID()}-${getSafeFilename(filename)}`;
 }
 
-export function buildInternalObjectMetadata(
-  filename: string,
-  uploadedAt = new Date().toISOString(),
-): StorageObjectMetadata {
-  return {
-    originalFilename: filename,
-    uploadedAt,
-  };
-}
-
-function buildSignedMetadataHeaders(metadata: StorageObjectMetadata) {
-  return {
-    "x-amz-meta-originalfilename": metadata.originalFilename,
-    "x-amz-meta-uploadedat": metadata.uploadedAt,
-  } satisfies Record<string, string>;
-}
-
 export function createStorageService() {
   const client = new S3Client({
     region: MINIO_REGION,
@@ -85,22 +62,14 @@ export function createStorageService() {
   return {
     bucket: env.MINIO_BUCKET,
     buildDeploymentObjectKey,
-    buildInternalObjectMetadata,
     async createPresignedDeploymentUpload({
       filename,
-      contentType,
       expiresInSeconds = DEFAULT_UPLOAD_EXPIRATION_SECONDS,
     }: CreatePresignedDeploymentUploadInput): Promise<PresignedDeploymentUpload> {
       const objectKey = buildDeploymentObjectKey(filename);
-      const metadata = buildInternalObjectMetadata(filename);
       const command = new PutObjectCommand({
         Bucket: env.MINIO_BUCKET,
         Key: objectKey,
-        ContentType: contentType,
-        Metadata: {
-          originalfilename: metadata.originalFilename,
-          uploadedat: metadata.uploadedAt,
-        },
       });
       const uploadUrl = await getSignedUrl(client, command, {
         expiresIn: expiresInSeconds,
@@ -110,11 +79,7 @@ export function createStorageService() {
         uploadUrl,
         objectKey,
         expiresInSeconds,
-        metadata,
-        headers: {
-          "content-type": contentType,
-          ...buildSignedMetadataHeaders(metadata),
-        },
+        headers: {},
       };
     },
     async deleteObject(objectKey: string) {
