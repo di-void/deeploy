@@ -1,10 +1,11 @@
-import { buildServer } from "./app.js";
+import { mountRoutes } from "./app.js";
+import { env } from "./env.js";
 
-const port = Number(process.env.PORT ?? 4000);
-const host = process.env.HOST ?? "0.0.0.0";
+const port = env.PORT;
+const host = env.HOST;
 
 async function start() {
-  const app = await buildServer();
+  const app = await mountRoutes();
 
   try {
     await app.listen({ port, host });

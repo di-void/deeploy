@@ -1,15 +1,12 @@
 import { createTRPCProxyClient, httpBatchLink } from "@trpc/client";
 
 import type { AppRouter } from "@deeploy/api";
-
-function getTrpcUrl() {
-  return import.meta.env.VITE_API_URL ?? "http://localhost:4000/trpc";
-}
+import { env } from "./env";
 
 export const trpcClient = createTRPCProxyClient<AppRouter>({
   links: [
     httpBatchLink({
-      url: getTrpcUrl(),
+      url: env.VITE_API_URL,
     }),
   ],
 });

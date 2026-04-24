@@ -1,0 +1,52 @@
+import {
+  integer,
+  pgTable,
+  text,
+  timestamp,
+  uniqueIndex,
+  uuid,
+} from "drizzle-orm/pg-core";
+
+import type {
+  DeploymentLogLevel,
+  DeploymentSourceType,
+  DeploymentStatus,
+} from "./domain.js";
+
+export const deployments = pgTable(
+  "deployments",
+  {
+    id: uuid("id").primaryKey(),
+    displayId: text("display_id").notNull(),
+    projectName: text("project_name").notNull(),
+    status: text("status").$type<DeploymentStatus>().notNull(),
+    sourceType: text("source_type").$type<DeploymentSourceType>().notNull(),
+    gitRepoUrl: text("git_repo_url"),
+    gitBranch: text("git_branch"),
+    gitCommitSha: text("git_commit_sha"),
+    uploadedFilename: text("uploaded_filename"),
+    region: text("region"),
+    buildCommand: text("build_command"),
+    startCommand: text("start_command"),
+    deployUrl: text("deploy_url"),
+    summary: text("summary"),
+    startedAt: timestamp("started_at", { withTimezone: true }).notNull(),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+    durationMs: integer("duration_ms"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [uniqueIndex("deployments_display_id_idx").on(table.displayId)],
+);
+
+export const deploymentLogs = pgTable("deployment_logs", {
+  id: uuid("id").primaryKey(),
+  deploymentId: uuid("deployment_id")
+    .notNull()
+    .references(() => deployments.id, { onDelete: "cascade" }),
+  sequence: integer("sequence").notNull(),
+  step: text("step").notNull(),
+  level: text("level").$type<DeploymentLogLevel>().notNull().default("info"),
+  message: text("message").notNull(),
+  emittedAt: timestamp("emitted_at", { withTimezone: true }).notNull().defaultNow(),
+});

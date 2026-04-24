@@ -15,13 +15,23 @@ export const submissionInputSchema = z.discriminatedUnion("source", [
 
 const healthRouter = router({
   check: publicProcedure.query(() => ({
-    status: "ok" as const,
+    status: "OK!",
     service: "deeploy-server",
   })),
 });
 
+const deploymentsRouter = router({
+  list: publicProcedure.query(async ({ ctx }) => ctx.services.deployments.list()),
+  byId: publicProcedure
+    .input(z.object({ deploymentId: z.string().min(1) }))
+    .query(async ({ ctx, input }) =>
+      ctx.services.deployments.byId(input.deploymentId),
+    ),
+});
+
 export const appRouter = router({
   health: healthRouter,
+  deployments: deploymentsRouter,
 });
 
 export type AppRouter = typeof appRouter;

@@ -3,25 +3,42 @@ import { fastifyTRPCPlugin } from "@trpc/server/adapters/fastify";
 import Fastify from "fastify";
 
 import { appRouter, createTRPCContext } from "@deeploy/api";
+import { dbClient } from "./db/client.js";
+import { env } from "./env.js";
+import { getDeploymentById, listDeployments } from "./services/deployments.js";
 
-export async function buildServer() {
+export async function mountRoutes() {
   const app = Fastify({ logger: true });
 
   await app.register(cors, {
-    origin: ["http://localhost:3000"],
+    origin: env.CORS_ORIGIN.split(",")
+      .map((origin) => origin.trim())
+      .filter(Boolean),
   });
 
   await app.register(fastifyTRPCPlugin, {
     prefix: "/trpc",
     trpcOptions: {
       router: appRouter,
-      createContext: createTRPCContext,
+      createContext: () =>
+        createTRPCContext({
+          services: {
+            deployments: {
+              list: listDeployments,
+              byId: getDeploymentById,
+            },
+          },
+        }),
     },
+  });
+
+  app.addHook("onClose", async () => {
+    await dbClient.end();
   });
 
   app.get("/health", async () => ({
     status: "ok",
-    app: "deeploy-server",
+    app: "deeploy",
   }));
 
   return app;

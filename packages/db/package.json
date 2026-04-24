@@ -1,0 +1,31 @@
+{
+  "name": "@deeploy/db",
+  "version": "0.1.0",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "import": "./dist/index.mjs",
+      "default": "./dist/index.mjs"
+    },
+    "./types": {
+      "types": "./src/types.ts",
+      "import": "./dist/types.mjs",
+      "default": "./dist/types.mjs"
+    }
+  },
+  "scripts": {
+    "build": "tsdown src/index.ts src/types.ts --format esm --out-dir dist --clean",
+    "dev": "tsdown src/index.ts src/types.ts --format esm --out-dir dist --clean --watch",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "drizzle-orm": "^0.45.2"
+  },
+  "devDependencies": {
+    "@deeploy/typescript-config": "workspace:*",
+    "@types/node": "^24.6.0",
+    "tsdown": "latest",
+    "typescript": "^5.9.3"
+  }
+}

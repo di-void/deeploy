@@ -5,23 +5,24 @@
   "exports": {
     ".": {
       "types": "./src/index.ts",
-      "import": "./dist/index.js",
-      "default": "./dist/index.js"
+      "import": "./dist/index.mjs",
+      "default": "./dist/index.mjs"
     }
   },
   "scripts": {
-    "build": "tsup",
-    "dev": "tsup --watch",
+    "build": "tsdown src/index.ts --format esm --out-dir dist --clean",
+    "dev": "tsdown src/index.ts --format esm --out-dir dist --clean --watch",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@deeploy/db": "workspace:*",
     "@trpc/server": "^11.6.0",
     "zod": "^3.24.4"
   },
   "devDependencies": {
     "@deeploy/typescript-config": "workspace:*",
     "@types/node": "^24.6.0",
-    "tsup": "^8.5.1",
+    "tsdown": "latest",
     "typescript": "^5.9.3"
   }
 }

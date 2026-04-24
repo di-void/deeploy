@@ -1,0 +1,12 @@
+node_modules
+.git
+.turbo
+dist
+apps/web/dist
+packages/api/dist
+packages/db/dist
+**/node_modules
+**/.turbo
+**/dist
+npm-debug.log*
+pnpm-debug.log*
