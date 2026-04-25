@@ -3,9 +3,21 @@ import { randomUUID } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
 
 import { deploymentLogs, deployments } from "@deeploy/db";
-import type { DeploymentLogLevel, DeploymentRow, DeploymentStatus } from "@deeploy/db";
+import type {
+  DeploymentLogLevel,
+  DeploymentRow,
+  DeploymentStatus,
+} from "@deeploy/db";
+import { addLogEntry, createRedisClient } from "@deeploy/redis-streams";
 
 import { db } from "../db/client.js";
+import { env } from "../env.js";
+
+export const redisStreamClient = createRedisClient({
+  host: env.REDIS_HOST,
+  port: env.REDIS_PORT,
+  db: env.REDIS_DB,
+});
 
 export type DeploymentArtifactMetadata = {
   artifactBucket: string;
@@ -43,6 +55,8 @@ export async function appendDeploymentLog(
   level: DeploymentLogLevel,
   message: string,
 ) {
+  const now = new Date();
+
   await db.insert(deploymentLogs).values({
     id: randomUUID(),
     deploymentId,
@@ -50,7 +64,14 @@ export async function appendDeploymentLog(
     step,
     level,
     message,
-    emittedAt: new Date(),
+    emittedAt: now,
+  });
+
+  await addLogEntry(redisStreamClient, deploymentId, {
+    step,
+    level,
+    message,
+    emittedAt: now.toISOString(),
   });
 }
 

@@ -30,6 +30,7 @@ const zipErrorLabels: Record<ZipErrorStage, string> = {
   deployment: "Deployment creation failed",
 };
 
+// TODO: move these functions to a utils folder
 function formatSizeLimit(bytes: number) {
   return `${Math.round(bytes / (1024 * 1024))} MB`;
 }
@@ -123,6 +124,7 @@ export function UploadPage() {
     setZipError(null);
   }
 
+  // TODO: move some of these functiosn out of this file
   function validateSelectedZip(file: File | null) {
     if (!file) {
       return "Select a ZIP file to upload.";
@@ -213,6 +215,7 @@ export function UploadPage() {
         params: { deploymentId: deployment.deploymentId },
       });
     } catch (error) {
+      // TODO: handle cleanup on the backend
       await cleanupUploadedObject(presignedUpload.objectKey);
       setZipError({
         stage: "deployment",
@@ -371,74 +374,8 @@ export function UploadPage() {
               >
                 {running ? "STARTING DEPLOYMENT..." : "DEPLOY NOW ->"}
               </button>
-              <div className="text-[11px] leading-[1.7] text-ink-light">
-                {running
-                  ? "Upload controls are locked while Deeploy creates the deployment."
-                  : "Env vars stay local in the UI for now and are not submitted yet."}
-              </div>
             </div>
           </section>
-
-          <aside className="border border-border bg-surface p-7 max-[640px]:p-5">
-            <div className={sectionEyebrowClass}>Environment Variables</div>
-            <div className="mt-3 max-w-[28ch] text-[13px] leading-[1.8] text-ink-mid">
-              Prepare the runtime values you want attached to this deployment
-              once backend support is wired in.
-            </div>
-
-            <div className="mt-6 space-y-2.5">
-              {envRows.map((row) => (
-                <div
-                  key={row.id}
-                  className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_36px] gap-2 max-[640px]:grid-cols-1"
-                >
-                  <input
-                    className={envInputClass}
-                    type="text"
-                    placeholder="KEY"
-                    value={row.key}
-                    onChange={(event) =>
-                      updateEnvRow(row.id, "key", event.target.value)
-                    }
-                    disabled={running}
-                  />
-                  <input
-                    className={envInputClass}
-                    type="text"
-                    placeholder="value"
-                    value={row.value}
-                    onChange={(event) =>
-                      updateEnvRow(row.id, "value", event.target.value)
-                    }
-                    disabled={running}
-                  />
-                  <button
-                    className="cursor-pointer border border-border bg-transparent text-[16px] leading-none text-ink-light transition-colors hover:border-error hover:text-error disabled:cursor-not-allowed disabled:opacity-40"
-                    type="button"
-                    onClick={() => removeVar(row.id)}
-                    disabled={running}
-                    aria-label="Remove environment variable row"
-                  >
-                    ×
-                  </button>
-                </div>
-              ))}
-            </div>
-
-            <button
-              className="mt-4 w-full cursor-pointer border border-border bg-transparent px-3 py-2.5 text-left text-[11px] tracking-[0.08em] text-ink-mid transition-all hover:border-ink hover:text-ink disabled:cursor-not-allowed disabled:opacity-40"
-              type="button"
-              onClick={addVar}
-              disabled={running}
-            >
-              + ADD VARIABLE
-            </button>
-
-            <div className="mt-6 border border-border bg-bg px-4 py-3 text-[11px] leading-[1.8] text-ink-light">
-              UI only for now. These values are not sent with the deployment
-              request yet.
-            </div>
-          </aside>
         </div>
       </div>
     </div>

@@ -13,6 +13,8 @@ import {
   type ZipBuildJobPayload,
 } from "@deeploy/build";
 
+import { publishCompletionSignal } from "@deeploy/redis-streams";
+
 import { env } from "./env.js";
 import { getBuilderQueueConnection } from "./queue.js";
 import {
@@ -21,7 +23,9 @@ import {
   markDeploymentFailed,
   markDeploymentStatus,
   markDeploymentSuccess,
+  redisStreamClient,
 } from "./services/deployments.js";
+import { archiveDeploymentLogs } from "./services/log-archival.js";
 import { analyzeAndBuildSource, ensureBuilderTooling } from "./services/railpack.js";
 import { storageService } from "./services/storage.js";
 
@@ -191,6 +195,17 @@ async function processZipJob(job: Job<BuildJobPayload>) {
         imageTag,
       },
     );
+
+    try {
+      await publishCompletionSignal(redisStreamClient, deployment.id, "live");
+      await archiveDeploymentLogs(deployment.id);
+      logBuilderEvent("Archived deployment logs", { deploymentId: deployment.id });
+    } catch (archivalError) {
+      console.error("[builder] Log archival failed (non-fatal)", {
+        deploymentId: deployment.id,
+        error: archivalError instanceof Error ? archivalError.message : "Unknown archival error",
+      });
+    }
   } catch (error) {
     const message = error instanceof Error ? error.message : "Unknown builder failure";
 
@@ -202,6 +217,17 @@ async function processZipJob(job: Job<BuildJobPayload>) {
 
     await appendDeploymentLog(deployment.id, "build", "error", message);
     await markDeploymentFailed(deployment, "Build failed during ZIP processing.");
+
+    try {
+      await publishCompletionSignal(redisStreamClient, deployment.id, "failed");
+      await archiveDeploymentLogs(deployment.id);
+      logBuilderEvent("Archived deployment logs after failure", { deploymentId: deployment.id });
+    } catch (archivalError) {
+      console.error("[builder] Log archival failed after build failure (non-fatal)", {
+        deploymentId: deployment.id,
+        error: archivalError instanceof Error ? archivalError.message : "Unknown archival error",
+      });
+    }
 
     throw error;
   } finally {

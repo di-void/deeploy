@@ -12,6 +12,7 @@ import {
   getDeploymentById,
   listDeployments,
 } from "./services/deployments.js";
+import { streamDeploymentLogs } from "./services/deployment-logs.js";
 import { storageService } from "./services/storage.js";
 
 export async function mountRoutes() {
@@ -40,6 +41,9 @@ export async function mountRoutes() {
               byId: getDeploymentById,
               createGit: createGitDeployment,
               createZip: createZipDeployment,
+            },
+            deploymentLogs: {
+              streamLogs: streamDeploymentLogs,
             },
           },
         }),

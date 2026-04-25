@@ -8,12 +8,12 @@ BUILDKIT_LOG="${BUILDKIT_LOG:-/tmp/buildkitd.log}"
 
 mkdir -p /run/buildkit "$BUILDKIT_ROOT"
 
-echo "[builder-entrypoint] Starting embedded BuildKit daemon"
+echo "[builder-entrypoint] Starting BuildKit daemon"
 buildkitd --root "$BUILDKIT_ROOT" --addr "$BUILDKIT_HOST" >"$BUILDKIT_LOG" 2>&1 &
 BUILDKITD_PID=$!
 
 cleanup() {
-  echo "[builder-entrypoint] Stopping embedded BuildKit daemon"
+  echo "[builder-entrypoint] Stopping BuildKit daemon"
   kill "$BUILDKITD_PID" 2>/dev/null || true
   wait "$BUILDKITD_PID" 2>/dev/null || true
 }
@@ -29,7 +29,7 @@ while [ "$i" -lt 30 ]; do
   fi
 
   if ! kill -0 "$BUILDKITD_PID" 2>/dev/null; then
-    echo "[builder-entrypoint] Embedded BuildKit daemon exited unexpectedly"
+    echo "[builder-entrypoint] BuildKit daemon exited unexpectedly"
     cat "$BUILDKIT_LOG"
     exit 1
   fi

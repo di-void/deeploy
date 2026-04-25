@@ -22,6 +22,13 @@
       "when": 1777047502066,
       "tag": "0002_strange_luke_cage",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1777089787924,
+      "tag": "0003_lovely_praxagora",
+      "breakpoints": true
     }
   ]
 }

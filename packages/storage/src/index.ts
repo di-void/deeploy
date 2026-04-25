@@ -15,6 +15,7 @@ export type ObjectStorageConfig = {
   accessKey: string;
   artifactBucket: string;
   endpoint: string;
+  logsBucket: string;
   port: number;
   secretKey: string;
   uploadBucket: string;
@@ -113,6 +114,7 @@ export function createObjectStorageService(config: ObjectStorageConfig) {
 
   return {
     artifactBucket: config.artifactBucket,
+    logsBucket: config.logsBucket,
     uploadBucket: config.uploadBucket,
     buildDeploymentObjectKey,
     async createPresignedDeploymentUpload({
@@ -188,6 +190,51 @@ export function createObjectStorageService(config: ObjectStorageConfig) {
         etag: response.ETag ?? null,
         key: objectKey,
         sizeBytes: resolvedSizeBytes,
+      };
+    },
+    async uploadLogFile({
+      body,
+      objectKey,
+    }: {
+      body: Buffer | Uint8Array | string;
+      objectKey: string;
+    }) {
+      const contentType = "application/x-ndjson";
+      const sizeBytes =
+        typeof body === "string" ? Buffer.byteLength(body) : body.byteLength;
+
+      await client.send(
+        new PutObjectCommand({
+          Bucket: config.logsBucket,
+          Key: objectKey,
+          Body: body,
+          ContentType: contentType,
+          ContentLength: sizeBytes,
+        }),
+      );
+
+      return {
+        bucket: config.logsBucket,
+        key: objectKey,
+        contentType,
+        sizeBytes,
+      };
+    },
+    async downloadLogFile(objectKey: string): Promise<DownloadedObject> {
+      const response = await client.send(
+        new GetObjectCommand({
+          Bucket: config.logsBucket,
+          Key: objectKey,
+        }),
+      );
+
+      return {
+        body: await readBodyToBuffer(response.Body),
+        bucket: config.logsBucket,
+        contentType: response.ContentType ?? null,
+        etag: response.ETag ?? null,
+        key: objectKey,
+        sizeBytes: response.ContentLength ?? null,
       };
     },
   };

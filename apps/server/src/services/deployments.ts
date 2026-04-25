@@ -303,19 +303,51 @@ export async function getDeploymentById(deploymentId: string) {
     return null;
   }
 
-  const logs = await db
-    .select()
-    .from(deploymentLogs)
-    .where(eq(deploymentLogs.deploymentId, record.id))
-    .orderBy(deploymentLogs.sequence);
+  let logs: DeploymentLogItem[];
 
-  return {
-    ...mapDeployment(record),
-    logs: logs.map((log) => ({
+  if (record.logFileObjectKey && record.logFileBucket) {
+    // Fetch archived logs from MinIO
+    const logFile = await storageService.downloadLogFile(record.logFileObjectKey);
+    const content = logFile.body.toString("utf-8");
+
+    logs = content
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => {
+        const parsed = JSON.parse(line) as {
+          time: string;
+          step: string;
+          level: string;
+          message: string;
+        };
+
+        return {
+          time: parsed.time
+            .replace("T", " ")
+            .replace(/\.\d{3}Z$/, " UTC"),
+          step: parsed.step,
+          msg: parsed.message,
+          cls: mapLogLevel(parsed.level),
+        };
+      });
+  } else {
+    // Fallback: read from deployment_logs table
+    const dbLogs = await db
+      .select()
+      .from(deploymentLogs)
+      .where(eq(deploymentLogs.deploymentId, record.id))
+      .orderBy(deploymentLogs.sequence);
+
+    logs = dbLogs.map((log) => ({
       time: mapLogTime(record.startedAt, log.emittedAt),
       step: log.step,
       msg: log.message,
       cls: mapLogLevel(log.level || STATUS_TO_LOG_LEVEL[record.status] || ""),
-    })),
+    }));
+  }
+
+  return {
+    ...mapDeployment(record),
+    logs,
   } satisfies DeploymentDetails;
 }

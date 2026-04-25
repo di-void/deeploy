@@ -11,6 +11,7 @@
   "dependencies": {
     "@deeploy/build": "workspace:*",
     "@deeploy/db": "workspace:*",
+    "@deeploy/redis-streams": "workspace:*",
     "@deeploy/storage": "workspace:*",
     "@t3-oss/env-core": "latest",
     "bullmq": "^5.61.0",

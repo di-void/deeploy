@@ -7,6 +7,7 @@ export function createStorageService() {
     accessKey: env.MINIO_ACCESS_KEY,
     artifactBucket: env.MINIO_ARTIFACT_BUCKET,
     endpoint: env.MINIO_ENDPOINT,
+    logsBucket: env.MINIO_LOGS_BUCKET,
     port: env.MINIO_PORT,
     secretKey: env.MINIO_SECRET_KEY,
     uploadBucket: env.MINIO_BUCKET,

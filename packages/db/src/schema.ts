@@ -41,6 +41,8 @@ export const deployments = pgTable(
     startCommand: text("start_command"),
     deployUrl: text("deploy_url"),
     summary: text("summary"),
+    logFileBucket: text("log_file_bucket"),
+    logFileObjectKey: text("log_file_object_key"),
     startedAt: timestamp("started_at", { withTimezone: true }).notNull(),
     finishedAt: timestamp("finished_at", { withTimezone: true }),
     durationMs: integer("duration_ms"),

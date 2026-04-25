@@ -42,6 +42,7 @@ services:
       MINIO_ROOT_PASSWORD: minioadmin
       MINIO_UPLOAD_BUCKET: deeploy-uploads
       MINIO_ARTIFACT_BUCKET: deeploy-artifacts
+      MINIO_LOGS_BUCKET: deeploy-logs
     entrypoint:
       - /bin/sh
       - -c
@@ -51,7 +52,9 @@ services:
         /usr/bin/mc mb --ignore-existing local/$$MINIO_UPLOAD_BUCKET;
         /usr/bin/mc anonymous set private local/$$MINIO_UPLOAD_BUCKET;
         /usr/bin/mc mb --ignore-existing local/$$MINIO_ARTIFACT_BUCKET;
-        /usr/bin/mc anonymous set private local/$$MINIO_ARTIFACT_BUCKET
+        /usr/bin/mc anonymous set private local/$$MINIO_ARTIFACT_BUCKET;
+        /usr/bin/mc mb --ignore-existing local/$$MINIO_LOGS_BUCKET;
+        /usr/bin/mc anonymous set private local/$$MINIO_LOGS_BUCKET
 
   server:
     build:
@@ -73,6 +76,7 @@ services:
       MINIO_ARTIFACT_BUCKET: deeploy-artifacts
       MINIO_BUCKET: deeploy-uploads
       MINIO_ENDPOINT: minio
+      MINIO_LOGS_BUCKET: deeploy-logs
       MINIO_PORT: 9000
       MINIO_SECRET_KEY: minioadmin
       MINIO_USE_SSL: "false"
@@ -103,6 +107,7 @@ services:
       MINIO_ARTIFACT_BUCKET: deeploy-artifacts
       MINIO_BUCKET: deeploy-uploads
       MINIO_ENDPOINT: minio
+      MINIO_LOGS_BUCKET: deeploy-logs
       MINIO_PORT: 9000
       MINIO_SECRET_KEY: minioadmin
       MINIO_USE_SSL: "false"

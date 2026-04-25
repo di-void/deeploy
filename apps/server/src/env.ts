@@ -10,6 +10,7 @@ export const env = createEnv({
     MINIO_ARTIFACT_BUCKET: z.string().min(1),
     MINIO_BUCKET: z.string().min(1),
     MINIO_ENDPOINT: z.string().min(1),
+    MINIO_LOGS_BUCKET: z.string().min(1).default("deeploy-logs"),
     MINIO_PORT: z.coerce.number().int().positive().default(9000),
     MINIO_SECRET_KEY: z.string().min(1),
     MINIO_USE_SSL: z
