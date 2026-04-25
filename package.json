@@ -7,8 +7,10 @@
     "dev": "turbo run dev",
     "build": "turbo run build",
     "typecheck": "turbo run typecheck",
+    "dev:builder": "pnpm --filter @deeploy/builder dev",
     "dev:web": "pnpm --filter @deeploy/web dev",
     "dev:server": "pnpm --filter @deeploy/server dev",
+    "start:builder": "pnpm --filter @deeploy/builder start",
     "start:server": "pnpm --filter @deeploy/server start"
   },
   "devDependencies": {

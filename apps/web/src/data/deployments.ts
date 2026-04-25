@@ -1,4 +1,9 @@
-export type DeploymentStatus = "live" | "failed" | "building" | "warning";
+export type DeploymentStatus =
+  | "queued"
+  | "building"
+  | "live"
+  | "failed"
+  | "warning";
 
 export type DeploymentLog = {
   time: string;
@@ -109,6 +114,7 @@ export const deploymentRecords: DeploymentRecord[] = [
 ];
 
 export const statusCopy: Record<DeploymentStatus, string> = {
+  queued: "Queued",
   live: "Live",
   failed: "Failed",
   building: "Building",

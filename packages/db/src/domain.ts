@@ -1,4 +1,9 @@
-export type DeploymentStatus = "live" | "failed" | "building" | "warning";
+export type DeploymentStatus =
+  | "queued"
+  | "building"
+  | "live"
+  | "failed"
+  | "warning";
 
 export type DeploymentSourceType = "git" | "zip";
 

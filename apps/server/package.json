@@ -12,13 +12,14 @@
     "db:seed": "node dist/db/seed.mjs"
   },
   "dependencies": {
-    "@aws-sdk/client-s3": "^3.1036.0",
-    "@aws-sdk/s3-request-presigner": "^3.1036.0",
     "@deeploy/api": "workspace:*",
+    "@deeploy/build": "workspace:*",
     "@deeploy/db": "workspace:*",
+    "@deeploy/storage": "workspace:*",
     "@fastify/cors": "^11.1.0",
     "@t3-oss/env-core": "latest",
     "@trpc/server": "^11.6.0",
+    "bullmq": "^5.61.0",
     "dotenv": "^17.4.2",
     "drizzle-orm": "^0.45.2",
     "fastify": "^5.6.1",

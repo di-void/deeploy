@@ -1,4 +1,9 @@
 services:
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+
   postgres:
     image: postgres:17-alpine
     environment:
@@ -7,7 +12,7 @@ services:
       POSTGRES_USER: postgres
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres -d deeploy"]
-      interval: 5s
+      interval: 20s
       timeout: 5s
       retries: 10
     ports:
@@ -27,7 +32,7 @@ services:
     volumes:
       - minio-data:/data
 
-  minio-create-bucket:
+  minio-create-buckets:
     image: minio/mc
     depends_on:
       - minio
@@ -35,24 +40,29 @@ services:
     environment:
       MINIO_ROOT_USER: minioadmin
       MINIO_ROOT_PASSWORD: minioadmin
-      MINIO_BUCKET: deeploy-uploads
+      MINIO_UPLOAD_BUCKET: deeploy-uploads
+      MINIO_ARTIFACT_BUCKET: deeploy-artifacts
     entrypoint:
       - /bin/sh
       - -c
       - >-
         until /usr/bin/mc alias set local http://minio:9000 $$MINIO_ROOT_USER $$MINIO_ROOT_PASSWORD;
         do sleep 1; done;
-        /usr/bin/mc mb --ignore-existing local/$$MINIO_BUCKET;
-        /usr/bin/mc anonymous set private local/$$MINIO_BUCKET
+        /usr/bin/mc mb --ignore-existing local/$$MINIO_UPLOAD_BUCKET;
+        /usr/bin/mc anonymous set private local/$$MINIO_UPLOAD_BUCKET;
+        /usr/bin/mc mb --ignore-existing local/$$MINIO_ARTIFACT_BUCKET;
+        /usr/bin/mc anonymous set private local/$$MINIO_ARTIFACT_BUCKET
 
   server:
     build:
       context: .
       target: server
     depends_on:
+      redis:
+        condition: service_started
       postgres:
         condition: service_healthy
-      minio-create-bucket:
+      minio-create-buckets:
         condition: service_completed_successfully
     command: sh -c "pnpm db:migrate && pnpm start"
     environment:
@@ -60,14 +70,49 @@ services:
       DATABASE_URL: postgresql://postgres:postgres@postgres:5432/deeploy
       HOST: 0.0.0.0
       MINIO_ACCESS_KEY: minioadmin
+      MINIO_ARTIFACT_BUCKET: deeploy-artifacts
       MINIO_BUCKET: deeploy-uploads
       MINIO_ENDPOINT: minio
       MINIO_PORT: 9000
       MINIO_SECRET_KEY: minioadmin
       MINIO_USE_SSL: "false"
       PORT: 4000
+      REDIS_DB: 0
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
     ports:
       - "4000:4000"
+
+  builder:
+    build:
+      context: .
+      target: builder
+    depends_on:
+      redis:
+        condition: service_started
+      postgres:
+        condition: service_healthy
+      minio-create-buckets:
+        condition: service_completed_successfully
+    privileged: true
+    environment:
+      BUILDKIT_HOST: unix:///run/buildkit/buildkitd.sock
+      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/deeploy
+      HOST: 0.0.0.0
+      MINIO_ACCESS_KEY: minioadmin
+      MINIO_ARTIFACT_BUCKET: deeploy-artifacts
+      MINIO_BUCKET: deeploy-uploads
+      MINIO_ENDPOINT: minio
+      MINIO_PORT: 9000
+      MINIO_SECRET_KEY: minioadmin
+      MINIO_USE_SSL: "false"
+      PORT: 4100
+      REDIS_DB: 0
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      TEMP_WORKDIR: /tmp/deeploy-builder
+    volumes:
+      - buildkit-data:/var/lib/buildkit
 
   web:
     build:
@@ -81,5 +126,6 @@ services:
       - "3000:3000"
 
 volumes:
+  buildkit-data:
   postgres-data:
   minio-data:

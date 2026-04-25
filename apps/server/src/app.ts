@@ -5,6 +5,7 @@ import Fastify from "fastify";
 import { appRouter, createTRPCContext } from "@deeploy/api";
 import { dbClient } from "./db/client.js";
 import { env } from "./env.js";
+import { buildQueue } from "./queue/build-queue.js";
 import {
   createGitDeployment,
   createZipDeployment,
@@ -46,6 +47,7 @@ export async function mountRoutes() {
   });
 
   app.addHook("onClose", async () => {
+    await buildQueue.close();
     await dbClient.end();
   });
 

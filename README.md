@@ -48,9 +48,12 @@ Docker Compose provisions MinIO with:
 
 - API port `9000`
 - Console port `9001`
-- Bucket name `deeploy-uploads`
+- Upload bucket `deeploy-uploads`
+- Artifact bucket `deeploy-artifacts`
 
-The bucket is created automatically by the `minio-create-bucket` service and is explicitly kept private.
+Both buckets are created automatically by the `minio-create-buckets` service and are explicitly kept private.
+
+The builder container is self-contained: it starts an embedded BuildKit daemon and talks to it over `unix:///run/buildkit/buildkitd.sock`.
 
 Server-side MinIO environment variables:
 
@@ -60,6 +63,7 @@ Server-side MinIO environment variables:
 - `MINIO_ACCESS_KEY`
 - `MINIO_SECRET_KEY`
 - `MINIO_BUCKET`
+- `MINIO_ARTIFACT_BUCKET`
 
 Default local Docker Compose values:
 
@@ -69,6 +73,7 @@ Default local Docker Compose values:
 - `MINIO_ACCESS_KEY=minioadmin`
 - `MINIO_SECRET_KEY=minioadmin`
 - `MINIO_BUCKET=deeploy-uploads`
+- `MINIO_ARTIFACT_BUCKET=deeploy-artifacts`
 
 ZIP upload flow overview:
 
@@ -77,4 +82,6 @@ ZIP upload flow overview:
 3. The web app finalizes the deployment by creating the deployment row in Postgres.
 4. If deployment creation fails after a successful upload, the client immediately calls a cleanup mutation to delete the orphaned object.
 
-The bucket must remain private. If authenticated ZIP downloads are needed later, add a server-generated presigned download endpoint instead of storing public object URLs.
+Build progress is persisted in `deployment_logs` for polling. Live Redis pub/sub or SSE log streaming is intentionally out of scope for this phase.
+
+Both buckets must remain private. If authenticated ZIP downloads are needed later, add a server-generated presigned download endpoint instead of storing public object URLs.

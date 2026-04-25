@@ -10,13 +10,16 @@ import type {
   DeploymentListItem,
   DeploymentLogItem,
 } from "@deeploy/api";
+import { type ZipBuildJobPayload } from "@deeploy/build";
 import { deploymentLogs, deployments } from "@deeploy/db";
 import type { DeploymentRow, DeploymentSourceType } from "@deeploy/db/types";
 
 import { db } from "../db/client.js";
+import { buildQueue } from "../queue/build-queue.js";
 import { storageService } from "./storage.js";
 
 const STATUS_TO_LOG_LEVEL: Record<string, DeploymentLogItem["cls"]> = {
+  queued: "info",
   live: "success",
   failed: "error",
   building: "info",
@@ -122,12 +125,17 @@ function normalizeGithubRepoUrl(url: string) {
 }
 
 export async function listDeployments() {
-  const rows = await db
-    .select()
-    .from(deployments)
-    .orderBy(desc(deployments.startedAt));
+  try {
+    const rows = await db
+      .select()
+      .from(deployments)
+      .orderBy(desc(deployments.startedAt));
 
-  return rows.map(mapDeployment);
+    return rows.map(mapDeployment);
+  } catch (error) {
+    console.error("an error occurred", { error });
+    throw error;
+  }
 }
 
 export async function createZipDeployment(
@@ -138,40 +146,104 @@ export async function createZipDeployment(
     const deploymentId = randomUUID();
     const displayId = createDisplayId();
     const summary = "ZIP upload received and queued for processing.";
-
-    await db.insert(deployments).values({
-      id: deploymentId,
-      displayId,
-      projectName: input.projectName ?? "my-application",
-      status: "building",
+    const jobPayload: ZipBuildJobPayload = {
+      deploymentId,
       sourceType: "zip",
-      uploadedFilename: input.originalFilename,
-      uploadedObjectKey: input.objectKey,
-      uploadedBucket: storageService.bucket,
-      uploadedContentType: input.contentType,
-      uploadedSizeBytes: input.sizeBytes,
-      region: input.region ?? "us-east-1",
+      uploadedObject: {
+        bucket: storageService.uploadBucket,
+        key: input.objectKey,
+      },
+      metadata: {
+        filename: input.originalFilename,
+        contentType: input.contentType,
+        sizeBytes: input.sizeBytes,
+      },
       buildCommand: input.buildCommand,
       startCommand: input.startCommand,
-      summary,
-      startedAt: now,
-      createdAt: now,
-      updatedAt: now,
+    };
+
+    await db.transaction(async (tx) => {
+      await tx.insert(deployments).values({
+        id: deploymentId,
+        displayId,
+        projectName: input.projectName ?? "my-application",
+        status: "queued",
+        sourceType: "zip",
+        uploadedFilename: input.originalFilename,
+        uploadedObjectKey: input.objectKey,
+        uploadedBucket: storageService.uploadBucket,
+        uploadedContentType: input.contentType,
+        uploadedSizeBytes: input.sizeBytes,
+        region: input.region ?? "us-east-1",
+        buildCommand: input.buildCommand,
+        startCommand: input.startCommand,
+        summary,
+        startedAt: now,
+        createdAt: now,
+        updatedAt: now,
+      });
+
+      await tx.insert(deploymentLogs).values({
+        id: randomUUID(),
+        deploymentId,
+        sequence: 1,
+        step: "upload",
+        level: "info",
+        message: `Upload finalized for ${input.originalFilename}`,
+        emittedAt: now,
+      });
     });
+
+    try {
+      await buildQueue.add("build:zip", jobPayload, {
+        jobId: deploymentId,
+      });
+    } catch (error) {
+      const failedAt = new Date();
+      const errorMessage =
+        error instanceof Error ? error.message : "Unknown queue error";
+
+      await db.transaction(async (tx) => {
+        await tx
+          .update(deployments)
+          .set({
+            status: "failed",
+            summary: "ZIP upload could not be queued for build processing.",
+            finishedAt: failedAt,
+            durationMs: failedAt.getTime() - now.getTime(),
+            updatedAt: failedAt,
+          })
+          .where(eq(deployments.id, deploymentId));
+
+        await tx.insert(deploymentLogs).values({
+          id: randomUUID(),
+          deploymentId,
+          sequence: 2,
+          step: "queue",
+          level: "error",
+          message: `Failed to enqueue build job: ${errorMessage}`,
+          emittedAt: failedAt,
+        });
+      });
+
+      throw new Error("Failed to queue deployment build job.", {
+        cause: error,
+      });
+    }
 
     await db.insert(deploymentLogs).values({
       id: randomUUID(),
       deploymentId,
-      sequence: 1,
-      step: "upload",
+      sequence: 2,
+      step: "queue",
       level: "info",
-      message: `Upload finalized for ${input.originalFilename}`,
-      emittedAt: now,
+      message: `Build job queued for ${input.originalFilename}`,
+      emittedAt: new Date(),
     });
 
     return {
       deploymentId: displayId,
-      status: "building",
+      status: "queued",
     };
   } catch (error) {
     console.log("An error occurred", { error });
@@ -207,12 +279,12 @@ export async function createGitDeployment(
   await db.insert(deploymentLogs).values({
     id: randomUUID(),
     deploymentId,
-      sequence: 1,
-      step: "clone",
-      level: "info",
-      message: `Repository queued from ${normalizedUrl}`,
-      emittedAt: now,
-    });
+    sequence: 1,
+    step: "clone",
+    level: "info",
+    message: `Repository queued from ${normalizedUrl}`,
+    emittedAt: now,
+  });
 
   return {
     deploymentId: displayId,

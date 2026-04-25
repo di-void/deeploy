@@ -15,6 +15,13 @@
       "when": 1777038599840,
       "tag": "0001_classy_revanche",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1777047502066,
+      "tag": "0002_strange_luke_cage",
+      "breakpoints": true
     }
   ]
 }

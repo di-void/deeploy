@@ -6,6 +6,7 @@ import { trpcClient } from "../trpc";
 import { SidebarSection } from "../components/sidebar";
 
 const statusCopy = {
+  queued: "Queued",
   live: "Live",
   failed: "Failed",
   building: "Building",
@@ -13,6 +14,7 @@ const statusCopy = {
 } as const;
 
 const statusClassNames = {
+  queued: "text-info",
   live: "text-success",
   failed: "text-error",
   building: "text-info",
@@ -39,8 +41,9 @@ export function DeploymentsPage() {
         (deployment) => deployment.status === "failed",
       ).length,
       active: deploymentRecords.filter(
-        (deployment) => deployment.status === "building",
-        ).length,
+        (deployment) =>
+          deployment.status === "queued" || deployment.status === "building",
+      ).length,
     }),
     [deploymentRecords],
   );

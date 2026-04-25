@@ -5,6 +5,7 @@ import { SidebarSection } from "../components/sidebar";
 import { trpcClient } from "../trpc";
 
 const statusCopy = {
+  queued: "Queued",
   live: "Live",
   failed: "Failed",
   building: "Building",
