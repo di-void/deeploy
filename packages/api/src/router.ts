@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isValidGithubRepoUrl } from "@deeploy/build";
 
 import { publicProcedure, router } from "./trpc.js";
 
@@ -12,40 +13,11 @@ const zipFilenameSchema = z.string().trim().min(1).refine(isZipFilename, {
   message: "Only .zip uploads are supported",
 });
 
-function isValidGithubRepoUrl(value: string) {
-  try {
-    const url = new URL(value);
-    const hostname = url.hostname.toLowerCase();
-
-    if (hostname !== "github.com" && hostname !== "www.github.com") {
-      return false;
-    }
-
-    if (url.search || url.hash) {
-      return false;
-    }
-
-    const segments = url.pathname.split("/").filter(Boolean);
-
-    if (segments.length !== 2) {
-      return false;
-    }
-
-    const owner = segments[0] ?? "";
-    const repoRaw = segments[1] ?? "";
-    const repo = repoRaw.replace(/\.git$/i, "");
-
-    return owner.length > 0 && repo.length > 0;
-  } catch {
-    return false;
-  }
-}
-
 const githubRepoUrlSchema = z
   .string()
   .trim()
   .refine(isValidGithubRepoUrl, {
-    message: "Enter a valid GitHub repository URL",
+    message: "Enter a valid public GitHub repository URL",
   });
 
 export const submissionInputSchema = z.discriminatedUnion("source", [
@@ -117,6 +89,13 @@ const deploymentsRouter = router({
   createGit: publicProcedure
     .input(createGitDeploymentInputSchema)
     .mutation(async ({ ctx, input }) => ctx.services.deployments.createGit(input)),
+  logStream: publicProcedure
+    .input(z.object({ deploymentId: z.string().min(1) }))
+    .subscription(async function* ({ ctx, input }) {
+      for await (const event of ctx.services.deploymentLogs.streamLogs(input.deploymentId)) {
+        yield event;
+      }
+    }),
 });
 
 export const appRouter = router({

@@ -26,6 +26,10 @@ export type DeploymentDetails = DeploymentListItem & {
   logs: DeploymentLogItem[];
 };
 
+export type DeploymentLogEvent =
+  | { type: "log"; data: DeploymentLogItem }
+  | { type: "complete"; status: "live" | "failed" };
+
 export type CreatePresignedZipUploadInput = {
   filename: string;
   contentType: string;
@@ -77,6 +81,9 @@ export type TRPCContext = {
       byId: (deploymentId: string) => Promise<DeploymentDetails | null>;
       createZip: (input: CreateZipDeploymentInput) => Promise<CreatedDeployment>;
       createGit: (input: CreateGitDeploymentInput) => Promise<CreatedDeployment>;
+    };
+    deploymentLogs: {
+      streamLogs: (deploymentId: string) => AsyncIterable<DeploymentLogEvent>;
     };
   };
 };

@@ -113,14 +113,6 @@ export const deploymentRecords: DeploymentRecord[] = [
   },
 ];
 
-export const statusCopy: Record<DeploymentStatus, string> = {
-  queued: "Queued",
-  live: "Live",
-  failed: "Failed",
-  building: "Building",
-  warning: "Warning",
-};
-
 export function getDeploymentById(deploymentId: string) {
   return deploymentRecords.find((deployment) => deployment.id === deploymentId);
 }

@@ -78,6 +78,9 @@ importers:
       '@deeploy/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@deeploy/redis-streams':
+        specifier: workspace:*
+        version: link:../../packages/redis-streams
       '@deeploy/storage':
         specifier: workspace:*
         version: link:../../packages/storage
@@ -133,6 +136,9 @@ importers:
       '@deeploy/api':
         specifier: workspace:*
         version: link:../../packages/api
+      '@deeploy/build':
+        specifier: workspace:*
+        version: link:../../packages/build
       '@t3-oss/env-core':
         specifier: latest
         version: 0.13.11(typescript@5.9.3)(zod@3.25.76)
@@ -182,6 +188,9 @@ importers:
 
   packages/api:
     dependencies:
+      '@deeploy/build':
+        specifier: workspace:*
+        version: link:../build
       '@deeploy/db':
         specifier: workspace:*
         version: link:../db

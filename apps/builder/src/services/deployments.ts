@@ -13,7 +13,7 @@ import { addLogEntry, createRedisClient } from "@deeploy/redis-streams";
 import { db } from "../db/client.js";
 import { env } from "../env.js";
 
-export const redisStreamClient = createRedisClient({
+export const redisClient = createRedisClient({
   host: env.REDIS_HOST,
   port: env.REDIS_PORT,
   db: env.REDIS_DB,
@@ -67,11 +67,25 @@ export async function appendDeploymentLog(
     emittedAt: now,
   });
 
-  await addLogEntry(redisStreamClient, deploymentId, {
+  await addLogEntry(redisClient, deploymentId, {
     step,
     level,
     message,
     emittedAt: now.toISOString(),
+  });
+}
+
+export async function streamBuildLog(
+  deploymentId: string,
+  step: string,
+  level: DeploymentLogLevel,
+  message: string,
+) {
+  await addLogEntry(redisClient, deploymentId, {
+    step,
+    level,
+    message,
+    emittedAt: new Date().toISOString(),
   });
 }
 
@@ -136,4 +150,21 @@ export async function markDeploymentFailed(
       updatedAt: now,
     })
     .where(eq(deployments.id, deployment.id));
+}
+
+export async function updateDeploymentGitMetadata(
+  deploymentId: string,
+  metadata: {
+    gitBranch: string;
+    gitCommitSha: string | null;
+  },
+) {
+  await db
+    .update(deployments)
+    .set({
+      gitBranch: metadata.gitBranch,
+      gitCommitSha: metadata.gitCommitSha,
+      updatedAt: new Date(),
+    })
+    .where(eq(deployments.id, deploymentId));
 }

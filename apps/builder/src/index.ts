@@ -27,7 +27,7 @@ async function start() {
     queueName: BUILD_QUEUE_NAME,
     redisHost: env.REDIS_HOST,
     redisPort: env.REDIS_PORT,
-    scope: "zip-builds",
+    scope: "source-builds",
     tempWorkdir: env.TEMP_WORKDIR,
   });
 }

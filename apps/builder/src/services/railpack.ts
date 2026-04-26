@@ -2,6 +2,8 @@ import { basename, join } from "node:path";
 
 import { env } from "../env.js";
 import { runCommand } from "../utils/command.js";
+import { createBuildkitLogProcessor } from "./buildkit-logs.js";
+import { streamBuildLog } from "./deployments.js";
 
 const OCI_ARTIFACT_FILENAME = "image.oci.tar";
 const RAILPACK_PLAN_FILENAME = "railpack-plan.json";
@@ -32,9 +34,13 @@ export async function analyzeAndBuildSource(
   workspaceDir: string,
   imageTag: string,
   overrides: { buildCommand?: string; startCommand?: string },
+  deploymentId?: string,
 ): Promise<{ artifactPath: string }> {
   const planPath = join(workspaceDir, RAILPACK_PLAN_FILENAME);
   const artifactPath = join(workspaceDir, OCI_ARTIFACT_FILENAME);
+  const buildkitLogProcessor = deploymentId
+    ? createBuildkitLogProcessor()
+    : undefined;
 
   const prepareArgs = ["prepare", sourceDir, "--plan-out", planPath];
 
@@ -52,6 +58,13 @@ export async function analyzeAndBuildSource(
     cwd: workspaceDir,
     env: buildkitEnv,
     logPrefix: "[builder:railpack prepare]",
+    timeoutMs: env.RAILPACK_PREPARE_TIMEOUT_MS,
+    onLine: deploymentId
+      ? (line, stream) => {
+          if (line.length === 0) return;
+          streamBuildLog(deploymentId, "analyze", "info", line).catch(() => {});
+        }
+      : undefined,
   });
 
   await runCommand({
@@ -78,7 +91,25 @@ export async function analyzeAndBuildSource(
     cwd: workspaceDir,
     env: buildkitEnv,
     logPrefix: "[builder:buildctl build]",
+    onLine: deploymentId
+      ? (line, stream) => {
+          if (stream !== "stderr") return;
+          for (const message of buildkitLogProcessor?.handleLine(line) ?? []) {
+            streamBuildLog(deploymentId, "build", "info", message).catch(
+              () => {},
+            );
+          }
+        }
+      : undefined,
   });
+
+  for (const message of buildkitLogProcessor?.flush() ?? []) {
+    if (!deploymentId) {
+      break;
+    }
+
+    streamBuildLog(deploymentId, "build", "info", message).catch(() => {});
+  }
 
   return { artifactPath };
 }

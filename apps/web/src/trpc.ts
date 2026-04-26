@@ -1,12 +1,23 @@
-import { createTRPCProxyClient, httpBatchLink } from "@trpc/client";
+import {
+  createTRPCClient,
+  httpBatchLink,
+  splitLink,
+  unstable_httpSubscriptionLink,
+} from "@trpc/client";
 
 import type { AppRouter } from "@deeploy/api";
 import { env } from "./env";
 
-export const trpcClient = createTRPCProxyClient<AppRouter>({
+export const trpcClient = createTRPCClient<AppRouter>({
   links: [
-    httpBatchLink({
-      url: env.VITE_API_URL,
+    splitLink({
+      condition: (op) => op.type === "subscription",
+      true: unstable_httpSubscriptionLink({
+        url: env.VITE_API_URL,
+      }),
+      false: httpBatchLink({
+        url: env.VITE_API_URL,
+      }),
     }),
   ],
 });

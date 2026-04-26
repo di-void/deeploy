@@ -1,5 +1,13 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import {
+  readdir,
+  mkdir,
+  mkdtemp,
+  readFile,
+  rm,
+  stat,
+  writeFile,
+} from "node:fs/promises";
 import { basename, join } from "node:path";
 
 import extractZip from "extract-zip";
@@ -10,7 +18,6 @@ import {
   buildArtifactObjectKey,
   buildImageTag,
   type BuildJobPayload,
-  type ZipBuildJobPayload,
 } from "@deeploy/build";
 
 import { publishCompletionSignal } from "@deeploy/redis-streams";
@@ -23,10 +30,15 @@ import {
   markDeploymentFailed,
   markDeploymentStatus,
   markDeploymentSuccess,
-  redisStreamClient,
+  redisClient,
+  updateDeploymentGitMetadata,
 } from "./services/deployments.js";
+import { downloadGithubSourceArchive } from "./services/github-source.js";
 import { archiveDeploymentLogs } from "./services/log-archival.js";
-import { analyzeAndBuildSource, ensureBuilderTooling } from "./services/railpack.js";
+import {
+  analyzeAndBuildSource,
+  ensureBuilderTooling,
+} from "./services/railpack.js";
 import { storageService } from "./services/storage.js";
 
 function logBuilderEvent(message: string, context?: Record<string, unknown>) {
@@ -49,7 +61,224 @@ async function createWorkspace(deploymentId: string) {
   return await mkdtemp(join(env.TEMP_WORKDIR, `${deploymentId}-`));
 }
 
-async function processZipJob(job: Job<BuildJobPayload>) {
+type PreparedSource = {
+  sourceDir: string;
+  branch?: string;
+  commitSha?: string | null;
+  sourceLabel: string;
+};
+
+async function resolvePreparedSourceRoot(extractedDir: string) {
+  const entries = await readdir(extractedDir, { withFileTypes: true });
+  const visibleEntries = entries.filter((entry) => entry.name !== "__MACOSX");
+
+  if (visibleEntries.length === 0) {
+    throw new Error("Extracted source archive was empty.");
+  }
+
+  if (visibleEntries.length === 1 && visibleEntries[0]?.isDirectory()) {
+    return join(extractedDir, visibleEntries[0].name);
+  }
+
+  return extractedDir;
+}
+
+async function prepareZipSource(
+  payload: Extract<BuildJobPayload, { sourceType: "zip" }>,
+  deploymentId: string,
+  workspaceDir: string,
+): Promise<PreparedSource> {
+  const zipFilePath = join(
+    workspaceDir,
+    sanitizeFilename(payload.metadata.filename),
+  );
+  const extractedDir = join(workspaceDir, "source");
+
+  logBuilderEvent("Downloading uploaded source archive", {
+    bucket: payload.uploadedObject.bucket,
+    deploymentId,
+    objectKey: payload.uploadedObject.key,
+  });
+  await appendDeploymentLog(
+    deploymentId,
+    "download",
+    "info",
+    `Downloading ${payload.metadata.filename} into the build workspace.`,
+  );
+  const uploadedObject = await storageService.downloadUploadedObject(
+    payload.uploadedObject.key,
+  );
+  await writeFile(zipFilePath, uploadedObject.body);
+
+  logBuilderEvent("Extracting uploaded source archive", {
+    deploymentId,
+    extractedDir,
+    zipFilePath,
+  });
+  await mkdir(extractedDir, { recursive: true });
+  await extractZip(zipFilePath, { dir: extractedDir });
+  await appendDeploymentLog(
+    deploymentId,
+    "extract",
+    "info",
+    `Extracted ${payload.metadata.filename}.`,
+  );
+
+  return {
+    sourceDir: await resolvePreparedSourceRoot(extractedDir),
+    sourceLabel: payload.metadata.filename,
+  };
+}
+
+async function prepareGitSource(
+  payload: Extract<BuildJobPayload, { sourceType: "git" }>,
+  deploymentId: string,
+  workspaceDir: string,
+): Promise<PreparedSource> {
+  const zipFilePath = join(workspaceDir, "source.zip");
+  const extractedDir = join(workspaceDir, "source");
+  await appendDeploymentLog(
+    deploymentId,
+    "download",
+    "info",
+    `Downloading source from ${payload.repositoryUrl}.`,
+  );
+  const source = await downloadGithubSourceArchive(
+    payload.repositoryUrl,
+    zipFilePath,
+  );
+
+  await appendDeploymentLog(
+    deploymentId,
+    "resolve",
+    "info",
+    `Resolved source branch: ${source.resolvedBranch}.`,
+  );
+
+  await updateDeploymentGitMetadata(deploymentId, {
+    gitBranch: source.resolvedBranch,
+    gitCommitSha: source.commitSha,
+  });
+
+  logBuilderEvent("Extracting GitHub source archive", {
+    archiveUrl: source.archiveUrl,
+    deploymentId,
+    extractedDir,
+    zipFilePath,
+  });
+  await mkdir(extractedDir, { recursive: true });
+  await extractZip(zipFilePath, { dir: extractedDir });
+  await appendDeploymentLog(
+    deploymentId,
+    "extract",
+    "info",
+    `Extracted source archive for ${source.normalizedUrl}.`,
+  );
+
+  return {
+    branch: source.resolvedBranch,
+    commitSha: source.commitSha,
+    sourceDir: await resolvePreparedSourceRoot(extractedDir),
+    sourceLabel: source.normalizedUrl,
+  };
+}
+
+async function prepareSource(
+  payload: BuildJobPayload,
+  deploymentId: string,
+  workspaceDir: string,
+) {
+  if (payload.sourceType === "git") {
+    return await prepareGitSource(payload, deploymentId, workspaceDir);
+  }
+
+  return await prepareZipSource(payload, deploymentId, workspaceDir);
+}
+
+async function runBuildPipeline(
+  payload: BuildJobPayload,
+  deployment: Awaited<ReturnType<typeof getDeploymentById>>,
+  workspaceDir: string,
+  source: PreparedSource,
+) {
+  if (!deployment) {
+    throw new Error("Deployment not found.");
+  }
+
+  const imageTag = buildImageTag(deployment.projectName, deployment.id);
+  const artifactObjectKey = buildArtifactObjectKey(deployment.id);
+
+  logBuilderEvent("Checking builder tooling", {
+    buildkitHost: env.BUILDKIT_HOST,
+    deploymentId: deployment.id,
+  });
+  await ensureBuilderTooling();
+  await appendDeploymentLog(deployment.id, "analyze", "info", "Analyzing source.");
+
+  logBuilderEvent("Starting Railpack analysis and image build", {
+    deploymentId: deployment.id,
+    imageTag,
+    sourceDir: source.sourceDir,
+  });
+  const { artifactPath } = await analyzeAndBuildSource(
+    source.sourceDir,
+    workspaceDir,
+    imageTag,
+    {
+      buildCommand: payload.buildCommand,
+      startCommand: payload.startCommand,
+    },
+    deployment.id,
+  );
+
+  await appendDeploymentLog(
+    deployment.id,
+    "build",
+    "info",
+    "Build completed successfully.",
+  );
+
+  logBuilderEvent("Uploading OCI artifact", {
+    artifactObjectKey,
+    artifactPath,
+    deploymentId: deployment.id,
+  });
+  const artifactBody = await readFile(artifactPath);
+  const artifactStats = await stat(artifactPath);
+  const uploadedArtifact = await storageService.uploadBuildArtifact({
+    body: artifactBody,
+    contentType: "application/vnd.oci.image.layer.v1.tar",
+    objectKey: artifactObjectKey,
+    sizeBytes: artifactStats.size,
+  });
+
+  await appendDeploymentLog(
+    deployment.id,
+    "artifact",
+    "success",
+    "Packaged build output for deployment.",
+  );
+
+  logBuilderEvent("Marking deployment as successful", {
+    artifactBucket: uploadedArtifact.bucket,
+    artifactKey: uploadedArtifact.key,
+    deploymentId: deployment.id,
+  });
+  await markDeploymentSuccess(
+    deployment,
+    "Build completed successfully and OCI artifact is ready.",
+    {
+      artifactBucket: uploadedArtifact.bucket,
+      artifactContentType: uploadedArtifact.contentType,
+      artifactObjectKey: uploadedArtifact.key,
+      artifactSizeBytes: uploadedArtifact.sizeBytes,
+      imageDigest: uploadedArtifact.etag,
+      imageTag,
+    },
+  );
+}
+
+async function processBuildJob(job: Job<BuildJobPayload>) {
   const payload = job.data;
 
   logBuilderEvent("Received job", {
@@ -59,10 +288,6 @@ async function processZipJob(job: Job<BuildJobPayload>) {
     sourceType: payload.sourceType,
   });
 
-  if (payload.sourceType !== "zip") {
-    throw new Error(`Unsupported build source type: ${payload.sourceType}`);
-  }
-
   const deployment = await getDeploymentById(payload.deploymentId);
 
   if (!deployment) {
@@ -70,15 +295,10 @@ async function processZipJob(job: Job<BuildJobPayload>) {
   }
 
   const workspaceDir = await createWorkspace(deployment.id);
-  const zipFilePath = join(workspaceDir, sanitizeFilename(payload.metadata.filename));
-  const extractedDir = join(workspaceDir, "source");
-  const imageTag = buildImageTag(deployment.projectName, deployment.id);
-  const artifactObjectKey = buildArtifactObjectKey(deployment.id);
 
   logBuilderEvent("Created build workspace", {
-    artifactObjectKey,
     deploymentId: deployment.id,
-    imageTag,
+    sourceType: payload.sourceType,
     workspaceDir,
   });
 
@@ -89,125 +309,31 @@ async function processZipJob(job: Job<BuildJobPayload>) {
     await markDeploymentStatus(
       deployment,
       "building",
-      "Build worker started processing the uploaded ZIP archive.",
+      payload.sourceType === "git"
+        ? "Preparing repository source for deployment."
+        : "Preparing uploaded source archive for deployment.",
     );
-    await appendDeploymentLog(deployment.id, "build", "info", "Builder job claimed from the queue.");
-
-    logBuilderEvent("Downloading uploaded source archive", {
-      bucket: payload.uploadedObject.bucket,
-      deploymentId: deployment.id,
-      objectKey: payload.uploadedObject.key,
-    });
-    const uploadedObject = await storageService.downloadUploadedObject(
-      payload.uploadedObject.key,
-    );
-    await writeFile(zipFilePath, uploadedObject.body);
-    await appendDeploymentLog(
-      deployment.id,
-      "download",
-      "info",
-      `Downloaded source archive from ${uploadedObject.bucket}/${uploadedObject.key}.`,
-    );
-
-    logBuilderEvent("Extracting source archive", {
-      deploymentId: deployment.id,
-      extractedDir,
-      zipFilePath,
-    });
-    await mkdir(extractedDir, { recursive: true });
-    await extractZip(zipFilePath, { dir: extractedDir });
-    await appendDeploymentLog(
-      deployment.id,
-      "extract",
-      "info",
-      `Extracted ${payload.metadata.filename} into the build workspace.`,
-    );
-
-    logBuilderEvent("Checking builder tooling", {
-      buildkitHost: env.BUILDKIT_HOST,
-      deploymentId: deployment.id,
-    });
-    await ensureBuilderTooling();
-    await appendDeploymentLog(
-      deployment.id,
-      "analyze",
-      "info",
-      "Railpack CLI and BuildKit client are available.",
-    );
-
-    logBuilderEvent("Starting Railpack analysis and image build", {
-      deploymentId: deployment.id,
-      imageTag,
-      sourceDir: extractedDir,
-    });
-    const { artifactPath } = await analyzeAndBuildSource(
-      extractedDir,
-      workspaceDir,
-      imageTag,
-      {
-        buildCommand: payload.buildCommand,
-        startCommand: payload.startCommand,
-      },
-    );
-
-    await appendDeploymentLog(
-      deployment.id,
-      "build",
-      "info",
-      `Built OCI image ${imageTag} with Railpack and BuildKit.`,
-    );
-
-    logBuilderEvent("Uploading OCI artifact", {
-      artifactObjectKey,
-      artifactPath,
-      deploymentId: deployment.id,
-    });
-    const artifactBody = await readFile(artifactPath);
-    const artifactStats = await stat(artifactPath);
-    const uploadedArtifact = await storageService.uploadBuildArtifact({
-      body: artifactBody,
-      contentType: "application/vnd.oci.image.layer.v1.tar",
-      objectKey: artifactObjectKey,
-      sizeBytes: artifactStats.size,
-    });
-
-    await appendDeploymentLog(
-      deployment.id,
-      "artifact",
-      "success",
-      `Uploaded OCI artifact to ${uploadedArtifact.bucket}/${uploadedArtifact.key}.`,
-    );
-
-    logBuilderEvent("Marking deployment as successful", {
-      artifactBucket: uploadedArtifact.bucket,
-      artifactKey: uploadedArtifact.key,
-      deploymentId: deployment.id,
-    });
-    await markDeploymentSuccess(
-      deployment,
-      "Build completed successfully and OCI artifact is ready.",
-      {
-        artifactBucket: uploadedArtifact.bucket,
-        artifactContentType: uploadedArtifact.contentType,
-        artifactObjectKey: uploadedArtifact.key,
-        artifactSizeBytes: uploadedArtifact.sizeBytes,
-        imageDigest: uploadedArtifact.etag,
-        imageTag,
-      },
-    );
+    const source = await prepareSource(payload, deployment.id, workspaceDir);
+    await runBuildPipeline(payload, deployment, workspaceDir, source);
 
     try {
-      await publishCompletionSignal(redisStreamClient, deployment.id, "live");
+      await publishCompletionSignal(redisClient, deployment.id, "live");
       await archiveDeploymentLogs(deployment.id);
-      logBuilderEvent("Archived deployment logs", { deploymentId: deployment.id });
+      logBuilderEvent("Archived deployment logs", {
+        deploymentId: deployment.id,
+      });
     } catch (archivalError) {
       console.error("[builder] Log archival failed (non-fatal)", {
         deploymentId: deployment.id,
-        error: archivalError instanceof Error ? archivalError.message : "Unknown archival error",
+        error:
+          archivalError instanceof Error
+            ? archivalError.message
+            : "Unknown archival error",
       });
     }
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Unknown builder failure";
+    const message =
+      error instanceof Error ? error.message : "Unknown builder failure";
 
     console.error("[builder] Job failed", {
       deploymentId: deployment.id,
@@ -216,17 +342,30 @@ async function processZipJob(job: Job<BuildJobPayload>) {
     });
 
     await appendDeploymentLog(deployment.id, "build", "error", message);
-    await markDeploymentFailed(deployment, "Build failed during ZIP processing.");
+    await markDeploymentFailed(
+      deployment,
+      payload.sourceType === "git"
+        ? "Build failed during GitHub repository processing."
+        : "Build failed during ZIP processing.",
+    );
 
     try {
-      await publishCompletionSignal(redisStreamClient, deployment.id, "failed");
+      await publishCompletionSignal(redisClient, deployment.id, "failed");
       await archiveDeploymentLogs(deployment.id);
-      logBuilderEvent("Archived deployment logs after failure", { deploymentId: deployment.id });
-    } catch (archivalError) {
-      console.error("[builder] Log archival failed after build failure (non-fatal)", {
+      logBuilderEvent("Archived deployment logs after failure", {
         deploymentId: deployment.id,
-        error: archivalError instanceof Error ? archivalError.message : "Unknown archival error",
       });
+    } catch (archivalError) {
+      console.error(
+        "[builder] Log archival failed after build failure (non-fatal)",
+        {
+          deploymentId: deployment.id,
+          error:
+            archivalError instanceof Error
+              ? archivalError.message
+              : "Unknown archival error",
+        },
+      );
     }
 
     throw error;
@@ -243,7 +382,7 @@ export async function startBuilderWorker() {
   const worker = new Worker<BuildJobPayload>(
     BUILD_QUEUE_NAME,
     async (job) => {
-      await processZipJob(job);
+      await processBuildJob(job);
     },
     {
       connection: getBuilderQueueConnection(),

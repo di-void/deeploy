@@ -10,19 +10,19 @@ import {
 
 import { db } from "../db/client.js";
 import { env } from "../env.js";
-import { redisStreamClient } from "./deployments.js";
+import { redisClient } from "./deployments.js";
 import { storageService } from "./storage.js";
 
 const STREAM_SAFETY_TTL_SECONDS = 24 * 60 * 60;
 
 export async function archiveDeploymentLogs(deploymentId: string) {
-  const entries = await getAllLogEntries(redisStreamClient, deploymentId);
+  const entries = await getAllLogEntries(redisClient, deploymentId);
 
   const logLines = entries
     .filter((entry) => !isCompletionSignal(entry))
     .map((entry) =>
       JSON.stringify({
-        time: entry.emittedAt,
+        emittedAt: entry.emittedAt,
         step: entry.step,
         level: entry.level,
         message: entry.message,
@@ -49,9 +49,9 @@ export async function archiveDeploymentLogs(deploymentId: string) {
     .where(eq(deployments.id, deploymentId));
 
   try {
-    await deleteStream(redisStreamClient, deploymentId);
+    await deleteStream(redisClient, deploymentId);
   } catch {
-    await setStreamTTL(redisStreamClient, deploymentId, STREAM_SAFETY_TTL_SECONDS);
+    await setStreamTTL(redisClient, deploymentId, STREAM_SAFETY_TTL_SECONDS);
   }
 
   return { bucket: env.MINIO_LOGS_BUCKET, objectKey };

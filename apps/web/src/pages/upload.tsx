@@ -1,89 +1,22 @@
 import { useNavigate } from "@tanstack/react-router";
 import { type ChangeEvent, useState } from "react";
 
+import { GitUploadPanel } from "../components/git-upload-panel";
+import { UploadSourceToggle } from "../components/upload-source-toggle";
+import { ZipUploadPanel } from "../components/zip-upload-panel";
+import {
+  getErrorMessage,
+  isValidGithubRepoUrl,
+  validateSelectedZip,
+} from "../lib/upload";
 import { trpcClient } from "../trpc";
-
-const MAX_ZIP_UPLOAD_SIZE_BYTES = 500 * 1024 * 1024;
-const INITIAL_ENV_ROWS = [{ id: 1, key: "", value: "" }];
-
-const sourceButtonBaseClass =
-  "flex-1 border px-4 py-3 text-center text-[11px] tracking-[0.08em] transition-colors disabled:cursor-not-allowed disabled:opacity-50";
-const sourceButtonInactiveClass =
-  "border-border-dark bg-transparent text-ink-mid hover:border-ink hover:bg-ink hover:text-bg";
-const sourceButtonActiveClass = "border-ink bg-ink text-bg";
-const sectionEyebrowClass =
-  "text-[10px] uppercase tracking-[0.18em] text-ink-light";
-const fieldLabelClass =
-  "mb-1.5 text-[10px] uppercase tracking-[0.12em] text-ink-light";
-const inputClass =
-  "w-full border border-border bg-bg px-3 py-3 text-[12px] text-ink outline-none transition-colors placeholder:text-ink-light focus:border-ink disabled:cursor-not-allowed disabled:opacity-60";
-const envInputClass =
-  "w-full border border-border bg-bg px-3 py-2.5 text-[11px] text-ink outline-none transition-colors placeholder:text-ink-light focus:border-ink disabled:cursor-not-allowed disabled:opacity-60";
 
 type SourceMode = "zip" | "git";
 type ZipErrorStage = "validation" | "presign" | "upload" | "deployment";
 
-const zipErrorLabels: Record<ZipErrorStage, string> = {
-  validation: "Validation failed",
-  presign: "Upload setup failed",
-  upload: "Upload failed",
-  deployment: "Deployment creation failed",
-};
-
-// TODO: move these functions to a utils folder
-function formatSizeLimit(bytes: number) {
-  return `${Math.round(bytes / (1024 * 1024))} MB`;
-}
-
-function getErrorMessage(error: unknown, fallback: string) {
-  if (error instanceof Error && error.message.trim().length > 0) {
-    return error.message;
-  }
-
-  return fallback;
-}
-
-function isZipFilename(filename: string) {
-  return filename.trim().toLowerCase().endsWith(".zip");
-}
-
-function isValidGithubRepoUrl(value: string) {
-  try {
-    const url = new URL(value);
-    const hostname = url.hostname.toLowerCase();
-
-    if (hostname !== "github.com" && hostname !== "www.github.com") {
-      return false;
-    }
-
-    if (url.search || url.hash) {
-      return false;
-    }
-
-    const segments = url.pathname.split("/").filter(Boolean);
-
-    if (segments.length !== 2) {
-      return false;
-    }
-
-    const owner = segments[0] ?? "";
-    const repoRaw = segments[1] ?? "";
-    const repo = repoRaw.replace(/\.git$/i, "");
-
-    return owner.length > 0 && repo.length > 0;
-  } catch {
-    return false;
-  }
-}
-
-function getSourceButtonClass(isActive: boolean) {
-  return `${sourceButtonBaseClass} ${isActive ? sourceButtonActiveClass : sourceButtonInactiveClass}`;
-}
-
 export function UploadPage() {
   const navigate = useNavigate();
   const [mode, setMode] = useState<SourceMode>("zip");
-  const [envRows, setEnvRows] = useState(INITIAL_ENV_ROWS);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [projectUrl, setProjectUrl] = useState("");
   const [zipError, setZipError] = useState<{
@@ -93,52 +26,33 @@ export function UploadPage() {
   const [gitError, setGitError] = useState<string | null>(null);
   const [running, setRunning] = useState(false);
 
-  function addVar() {
-    setEnvRows((current) => [
-      ...current,
-      { id: Date.now() + current.length, key: "", value: "" },
-    ]);
-  }
-
-  function removeVar(id: number) {
-    setEnvRows((current) => current.filter((row) => row.id !== id));
-  }
-
-  function updateEnvRow(id: number, field: "key" | "value", value: string) {
-    setEnvRows((current) =>
-      current.map((row) => (row.id === id ? { ...row, [field]: value } : row)),
-    );
-  }
-
   async function cleanupUploadedObject(objectKey: string) {
     try {
       await trpcClient.deployments.deleteUploadedObject.mutate({ objectKey });
     } catch {
-      // Best-effort cleanup keeps the form flow simple.
+      // Best-effort cleanup keeps form flow simple.
     }
   }
 
   function handleFile(event: ChangeEvent<HTMLInputElement>) {
-    const nextFile = event.target.files?.[0] ?? null;
-    setSelectedFile(nextFile);
+    setSelectedFile(event.target.files?.[0] ?? null);
     setZipError(null);
   }
 
-  // TODO: move some of these functiosn out of this file
-  function validateSelectedZip(file: File | null) {
-    if (!file) {
-      return "Select a ZIP file to upload.";
+  function handleModeChange(nextMode: SourceMode) {
+    setMode(nextMode);
+
+    if (nextMode === "git") {
+      setZipError(null);
+      return;
     }
 
-    if (!isZipFilename(file.name)) {
-      return "Only .zip uploads are supported.";
-    }
+    setGitError(null);
+  }
 
-    if (file.size > MAX_ZIP_UPLOAD_SIZE_BYTES) {
-      return `ZIP uploads must be ${formatSizeLimit(MAX_ZIP_UPLOAD_SIZE_BYTES)} or smaller.`;
-    }
-
-    return null;
+  function handleProjectUrlChange(value: string) {
+    setProjectUrl(value);
+    setGitError(null);
   }
 
   async function runZipDeployment() {
@@ -215,7 +129,6 @@ export function UploadPage() {
         params: { deploymentId: deployment.deploymentId },
       });
     } catch (error) {
-      // TODO: handle cleanup on the backend
       await cleanupUploadedObject(presignedUpload.objectKey);
       setZipError({
         stage: "deployment",
@@ -280,87 +193,26 @@ export function UploadPage() {
       <div className="mx-auto flex w-full max-w-6xl flex-1 flex-col px-8 py-10 max-[980px]:px-5 max-[640px]:px-4 max-[640px]:py-6">
         <div className="grid gap-10 lg:grid-cols-[minmax(0,1.15fr)_minmax(320px,0.85fr)] lg:items-start">
           <section className="border border-border bg-[linear-gradient(180deg,rgba(25,23,20,1)_0%,rgba(17,16,14,1)_100%)] p-7 max-[640px]:p-5">
-            <div className="mb-8 flex gap-2 max-[640px]:flex-col">
-              <button
-                className={getSourceButtonClass(mode === "zip")}
-                type="button"
-                onClick={() => setMode("zip")}
-                disabled={running}
-              >
-                ZIP UPLOAD
-              </button>
-              <button
-                className={getSourceButtonClass(mode === "git")}
-                type="button"
-                onClick={() => setMode("git")}
-                disabled={running}
-              >
-                PROJECT URL
-              </button>
-            </div>
+            <UploadSourceToggle
+              mode={mode}
+              disabled={running}
+              onChange={handleModeChange}
+            />
 
             {mode === "zip" ? (
-              <div>
-                <div className="mb-3 text-[10px] uppercase tracking-[0.12em] text-ink-light">
-                  Source Upload
-                </div>
-                <label
-                  className="relative block cursor-pointer border-[1.5px] border-dashed border-border-dark px-6 py-14 text-center transition-all hover:border-ink hover:bg-white/3 max-[640px]:px-4 max-[640px]:py-10"
-                  id="drop"
-                >
-                  <input
-                    type="file"
-                    accept=".zip"
-                    onChange={handleFile}
-                    disabled={running}
-                  />
-                  <div className="mb-3 text-[30px] text-ink">⬡</div>
-                  <div className="mb-1 text-[14px] text-ink">
-                    Upload your project archive
-                  </div>
-                  <div className="text-[11px] text-ink-light">
-                    Drop a `.zip` here or click to browse. Max{" "}
-                    {formatSizeLimit(MAX_ZIP_UPLOAD_SIZE_BYTES)}.
-                  </div>
-                  {selectedFile ? (
-                    <div className="mt-4 inline-flex border border-success px-3 py-1.5 text-[11px] text-success">
-                      {selectedFile.name}
-                    </div>
-                  ) : null}
-                </label>
-
-                {zipError ? (
-                  <div className="mt-4 border border-error bg-surface px-3 py-2 text-[11px] text-error">
-                    {zipErrorLabels[zipError.stage]}: {zipError.message}
-                  </div>
-                ) : null}
-              </div>
+              <ZipUploadPanel
+                selectedFile={selectedFile}
+                error={zipError}
+                disabled={running}
+                onFileChange={handleFile}
+              />
             ) : (
-              <div>
-                <div className="mb-3 text-[10px] uppercase tracking-[0.12em] text-ink-light">
-                  Source URL
-                </div>
-                <label className="block">
-                  <div className={fieldLabelClass}>GitHub Repository URL</div>
-                  <input
-                    className={inputClass}
-                    type="text"
-                    placeholder="https://github.com/user/repo"
-                    value={projectUrl}
-                    onChange={(event) => setProjectUrl(event.target.value)}
-                    disabled={running}
-                  />
-                </label>
-                <div className="mt-3 text-[11px] leading-[1.7] text-ink-light">
-                  Paste a GitHub repository URL and Deeploy will queue it
-                  straight into a deployment.
-                </div>
-                {gitError ? (
-                  <div className="mt-4 border border-error bg-surface px-3 py-2 text-[11px] text-error">
-                    {gitError}
-                  </div>
-                ) : null}
-              </div>
+              <GitUploadPanel
+                projectUrl={projectUrl}
+                error={gitError}
+                disabled={running}
+                onProjectUrlChange={handleProjectUrlChange}
+              />
             )}
 
             <div className="mt-8 flex items-center gap-4 border-t border-border pt-6 max-[640px]:mt-6 max-[640px]:flex-col max-[640px]:items-stretch">

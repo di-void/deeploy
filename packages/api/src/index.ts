@@ -7,6 +7,7 @@ export type {
   CreatedDeployment,
   DeploymentDetails,
   DeploymentListItem,
+  DeploymentLogEvent,
   DeploymentLogItem,
   PresignedZipUpload,
   TRPCContext,

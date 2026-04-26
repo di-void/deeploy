@@ -1,23 +1,22 @@
+import { useEffect, useRef, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, getRouteApi } from "@tanstack/react-router";
-import { useQuery } from "@tanstack/react-query";
 
+import type { DeploymentLogItem } from "@deeploy/api";
+
+import { ReadOnlyField } from "../components/field";
+import {
+  PageContent,
+  PageHeader,
+  PageShell,
+  PageSidebar,
+} from "../components/page-shell";
 import { SidebarSection } from "../components/sidebar";
+import { deploymentStatusLabel } from "../lib/deployments";
 import { trpcClient } from "../trpc";
 
-const statusCopy = {
-  queued: "Queued",
-  live: "Live",
-  failed: "Failed",
-  building: "Building",
-  warning: "Warning",
-} as const;
-
 const deploymentDetailsRouteApi = getRouteApi("/deployments/$deploymentId");
-const fieldClass = "mb-3.5 last:mb-0";
-const fieldLabelClass =
-  "mb-1.5 text-[10px] uppercase tracking-[0.12em] text-ink-light";
-const inputClass =
-  "w-full border border-border bg-bg px-2.5 py-2 text-[12px] text-ink outline-none transition-colors placeholder:text-ink-light focus:border-ink";
+
 const logMessageClassNames = {
   "": "text-ink",
   success: "text-success",
@@ -26,106 +25,159 @@ const logMessageClassNames = {
   info: "text-info",
 } as const;
 
+function useLogStream(deploymentId: string, isActive: boolean) {
+  const [logs, setLogs] = useState<DeploymentLogItem[]>([]);
+  const [buildComplete, setBuildComplete] = useState(false);
+  const [finalStatus, setFinalStatus] = useState<"live" | "failed" | null>(
+    null,
+  );
+  const queryClient = useQueryClient();
+  const unsubscribeRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    if (!isActive) {
+      setLogs([]);
+      setBuildComplete(false);
+      setFinalStatus(null);
+    }
+  }, [deploymentId, isActive]);
+
+  useEffect(() => {
+    if (!isActive) {
+      return;
+    }
+
+    const subscription = trpcClient.deployments.logStream.subscribe(
+      { deploymentId },
+      {
+        onData: (event) => {
+          if (event.type === "log") {
+            setLogs((current) => [...current, event.data]);
+            return;
+          }
+
+          setBuildComplete(true);
+          setFinalStatus(event.status);
+          queryClient.invalidateQueries({
+            queryKey: ["deployment", deploymentId],
+          });
+        },
+        onError: (error) => {
+          console.error("Log stream error:", error);
+        },
+      },
+    );
+
+    unsubscribeRef.current = () => subscription.unsubscribe();
+
+    return () => {
+      unsubscribeRef.current?.();
+      unsubscribeRef.current = null;
+    };
+  }, [deploymentId, isActive, queryClient]);
+
+  return { logs, buildComplete, finalStatus };
+}
+
 export function DeploymentDetailsPage() {
   const { deploymentId } = deploymentDetailsRouteApi.useParams();
-  const { data: deployment, error, isLoading } = useQuery({
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const {
+    data: deployment,
+    error,
+    isLoading,
+  } = useQuery({
     queryKey: ["deployment", deploymentId],
     queryFn: () => trpcClient.deployments.byId.query({ deploymentId }),
   });
 
+  const isActive =
+    deployment?.status === "building" || deployment?.status === "queued";
+
+  const { logs: streamedLogs, buildComplete, finalStatus } = useLogStream(
+    deploymentId,
+    isActive,
+  );
+
+  const displayStatus = buildComplete && finalStatus
+    ? finalStatus === "live"
+      ? "Live"
+      : "Failed"
+    : deployment
+      ? deploymentStatusLabel[deployment.status]
+      : "";
+
+  const logsToRender = deployment
+    ? isActive
+      ? streamedLogs
+      : deployment.logs
+    : [];
+
+  useEffect(() => {
+    if (isActive && scrollRef.current) {
+      scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+    }
+  }, [logsToRender.length, isActive]);
+
   if (isLoading) {
     return (
-      <div className="grid flex-1 grid-cols-[360px_minmax(0,1fr)] overflow-hidden max-[980px]:grid-cols-1">
-        <div className="flex min-h-0 flex-col overflow-hidden bg-bg">
+      <PageShell>
+        <PageContent>
           <div className="flex h-full items-center justify-center px-7 py-6 text-ink-mid">
             Loading deployment details...
           </div>
-        </div>
-      </div>
+        </PageContent>
+      </PageShell>
     );
   }
 
   if (error) {
     return (
-      <div className="grid flex-1 grid-cols-[360px_minmax(0,1fr)] overflow-hidden max-[980px]:grid-cols-1">
-        <div className="flex min-h-0 flex-col overflow-hidden bg-bg">
+      <PageShell>
+        <PageContent>
           <div className="flex h-full items-center justify-center px-7 py-6 text-error">
             Failed to load deployment details.
           </div>
-        </div>
-      </div>
+        </PageContent>
+      </PageShell>
     );
   }
 
   if (!deployment) {
     return (
-      <div className="grid flex-1 grid-cols-[360px_minmax(0,1fr)] overflow-hidden max-[980px]:grid-cols-1">
-        <div className="flex min-h-0 flex-col overflow-hidden bg-bg">
-          <div className="flex items-center gap-4 border-b border-border bg-surface px-7 py-3 max-[640px]:px-[18px]">
-            <span className="font-display text-[15px] font-semibold">
-              Deployment Not Found
-            </span>
-            <span className="ml-auto text-[11px] text-ink-light">
+      <PageShell>
+        <PageContent>
+          <PageHeader
+            title="Deployment Not Found"
+            aside={(
               <Link
                 to="/deployments"
                 className="border border-border-dark px-2.5 py-1 tracking-[0.05em] text-ink-mid transition-colors hover:border-ink hover:bg-ink hover:text-bg"
               >
                 Back to deployments
               </Link>
-            </span>
-          </div>
+            )}
+          />
 
           <div className="flex h-full flex-col items-center justify-center gap-2 text-center text-ink-light">
-            <div className="font-display mb-1 text-[20px] text-ink">
+            <div className="mb-1 font-display text-[20px] text-ink">
               Unknown deployment
             </div>
             <div>No build logs are available for `{deploymentId}`.</div>
           </div>
-        </div>
-      </div>
+        </PageContent>
+      </PageShell>
     );
   }
 
   return (
-    <div className="grid flex-1 grid-cols-[360px_minmax(0,1fr)] overflow-hidden max-[980px]:grid-cols-1">
-      <div className="sidebar-scroll flex flex-col overflow-y-auto border-r border-border bg-[linear-gradient(180deg,var(--color-surface)_0%,#151310_100%)] max-[980px]:border-r-0 max-[980px]:border-b">
+    <PageShell>
+      <PageSidebar>
         <SidebarSection label="Deployment">
-          <div className={fieldClass}>
-            <div className={fieldLabelClass}>Deployment ID</div>
-            <input
-              className={inputClass}
-              type="text"
-              value={deployment.id}
-              readOnly
-            />
-          </div>
-          <div className={fieldClass}>
-            <div className={fieldLabelClass}>Status</div>
-            <input
-              className={inputClass}
-              type="text"
-              value={statusCopy[deployment.status]}
-              readOnly
-            />
-          </div>
-          <div className={fieldClass}>
-            <div className={fieldLabelClass}>Branch</div>
-            <input
-              className={inputClass}
-              type="text"
-              value={deployment.branch}
-              readOnly
-            />
-          </div>
-          <div className={fieldClass}>
-            <div className={fieldLabelClass}>Duration</div>
-            <input
-              className={inputClass}
-              type="text"
-              value={deployment.duration}
-              readOnly
-            />
-          </div>
+          <ReadOnlyField label="Deployment ID" value={deployment.id} />
+          <ReadOnlyField label="Status" value={displayStatus} />
+          <ReadOnlyField label="Branch" value={deployment.branch} />
+          <ReadOnlyField label="Duration" value={deployment.duration} />
         </SidebarSection>
 
         <div className="mt-auto px-7 py-6 max-[640px]:px-[18px]">
@@ -133,26 +185,18 @@ export function DeploymentDetailsPage() {
             to="/deployments"
             className="inline-block w-full bg-ink px-[13px] py-[13px] text-center text-[12px] tracking-[0.1em] text-bg transition-opacity hover:opacity-[0.85]"
           >
-            ALL DEPLOYMENTS →
+            {"ALL DEPLOYMENTS ->"}
           </Link>
         </div>
-      </div>
+      </PageSidebar>
 
-      <div className="flex min-h-0 flex-col overflow-hidden bg-bg">
-        <div className="flex items-center gap-4 border-b border-border bg-surface px-7 py-3 max-[640px]:px-[18px]">
-          <span className="font-display text-[15px] font-semibold">
-            Build Logs
-          </span>
-          <span className="text-[11px] text-ink-mid">{deployment.id}</span>
-          <span className="ml-auto text-[11px] text-ink-light">
-            {statusCopy[deployment.status]}
-          </span>
-        </div>
+      <PageContent>
+        <PageHeader title="Build Logs" meta={deployment.id} aside={displayStatus} />
 
-        <div className="log-scrollbar flex flex-1 flex-col gap-4 overflow-y-auto px-7 py-6 max-[640px]:px-[18px]">
-          {deployment.logs.map((log) => (
+        <div ref={scrollRef} className="log-scrollbar flex flex-1 flex-col gap-4 overflow-y-auto px-7 py-6 max-[640px]:px-[18px]">
+          {logsToRender.map((log, index) => (
             <div
-              key={`${deployment.id}-${log.time}-${log.step}`}
+              key={`${deployment.id}-${log.time}-${log.step}-${index}`}
               className="grid grid-cols-[148px_90px_minmax(0,1fr)] gap-4 text-[12px] leading-[1.8] max-[640px]:grid-cols-1 max-[640px]:gap-1"
             >
               <span className="text-ink-light">{log.time}</span>
@@ -160,8 +204,19 @@ export function DeploymentDetailsPage() {
               <span className={logMessageClassNames[log.cls]}>{log.msg}</span>
             </div>
           ))}
+
+          {isActive && (
+            <div className="flex items-center gap-2 py-1 text-[11px] text-ink-light">
+              <span className="inline-block h-1.5 w-1.5 animate-pulse rounded-full bg-info" />
+              <span>
+                {logsToRender.length > 0
+                  ? `${logsToRender[logsToRender.length - 1]?.step ?? "building"}...`
+                  : "waiting for build worker..."}
+              </span>
+            </div>
+          )}
         </div>
-      </div>
-    </div>
+      </PageContent>
+    </PageShell>
   );
 }

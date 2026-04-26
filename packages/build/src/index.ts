@@ -1,6 +1,26 @@
 export const BUILD_QUEUE_NAME = "build-jobs";
 
+export {
+  formatDeploymentLogTime,
+  mapDeploymentLogLevel,
+  normalizeArchivedDeploymentLogRecord,
+  toDeploymentLogItem,
+} from "./deployment-logs.js";
+
+export type {
+  ArchivedDeploymentLogRecord,
+  DeploymentLogClass,
+  DeploymentLogItemShape,
+  LiveDeploymentLogRecord,
+} from "./deployment-logs.js";
+
 export type BuildSourceType = "zip" | "git";
+
+export type GithubRepoRef = {
+  owner: string;
+  repo: string;
+  normalizedUrl: string;
+};
 
 export type BuildCommandOverrides = {
   buildCommand?: string;
@@ -34,6 +54,47 @@ export type GitBuildJobPayload = {
 } & BuildCommandOverrides;
 
 export type BuildJobPayload = ZipBuildJobPayload | GitBuildJobPayload;
+
+export function parseGithubRepoUrl(url: string): GithubRepoRef | null {
+  try {
+    const parsed = new URL(url.trim());
+    const hostname = parsed.hostname.toLowerCase();
+
+    if (hostname !== "github.com" && hostname !== "www.github.com") {
+      return null;
+    }
+
+    if (parsed.search || parsed.hash) {
+      return null;
+    }
+
+    const segments = parsed.pathname.split("/").filter(Boolean);
+
+    if (segments.length !== 2) {
+      return null;
+    }
+
+    const owner = segments[0] ?? "";
+    const repoRaw = segments[1] ?? "";
+    const repo = repoRaw.replace(/\.git$/i, "");
+
+    if (owner.length === 0 || repo.length === 0) {
+      return null;
+    }
+
+    return {
+      owner,
+      repo,
+      normalizedUrl: `https://github.com/${owner}/${repo}`,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function isValidGithubRepoUrl(url: string) {
+  return parseGithubRepoUrl(url) !== null;
+}
 
 function getSafeArtifactName(value: string) {
   return value

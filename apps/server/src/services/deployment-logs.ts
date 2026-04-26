@@ -1,8 +1,10 @@
 import { eq } from "drizzle-orm";
 
 import type { DeploymentLogEvent, DeploymentLogItem } from "@deeploy/api";
+import { toDeploymentLogItem } from "@deeploy/build";
 import { deployments } from "@deeploy/db";
 import {
+  addLogEntry,
   createRedisClient,
   getAllLogEntries,
   isCompletionSignal,
@@ -19,30 +21,8 @@ const redisClient = createRedisClient({
   db: env.REDIS_DB,
 });
 
-// TODO: make sure all streamed logs is what is archived for replay
-// TODO: remove deploy logs table and only depend on archive and stream
-// TODO: implement git url flow
-// TODO: update dockerfile to make sure every stage is only copying the files it needs (e.g server shouldn't have web)
-// TODO: clean up frontend and backend codebase to follow good conventions
-function mapLogLevel(level: string): DeploymentLogItem["cls"] {
-  switch (level) {
-    case "success":
-    case "warn":
-    case "error":
-    case "info":
-      return level;
-    default:
-      return "";
-  }
-}
-
 function mapStreamEntryToLogItem(entry: StreamLogEntry): DeploymentLogItem {
-  return {
-    time: entry.emittedAt.replace("T", " ").replace(/\.\d{3}Z$/, " UTC"),
-    step: entry.step,
-    msg: entry.message,
-    cls: mapLogLevel(entry.level),
-  };
+  return toDeploymentLogItem(entry);
 }
 
 async function resolveInternalDeploymentId(
@@ -57,16 +37,47 @@ async function resolveInternalDeploymentId(
   return record?.id ?? null;
 }
 
-async function isDeploymentTerminal(internalId: string): Promise<boolean> {
+export async function appendDeploymentLog(
+  internalId: string,
+  step: string,
+  level: string,
+  message: string,
+  emittedAt = new Date().toISOString(),
+) {
+  await addLogEntry(redisClient, internalId, {
+    step,
+    level,
+    message,
+    emittedAt,
+  });
+}
+
+export async function getCurrentDeploymentLogs(
+  internalId: string,
+): Promise<DeploymentLogItem[]> {
+  const entries = await getAllLogEntries(redisClient, internalId);
+
+  return entries
+    .filter((entry) => !isCompletionSignal(entry))
+    .map(mapStreamEntryToLogItem);
+}
+
+async function getDeploymentTerminalStatus(
+  internalId: string,
+): Promise<"live" | "failed" | null> {
   const [record] = await db
     .select({ status: deployments.status })
     .from(deployments)
     .where(eq(deployments.id, internalId))
     .limit(1);
 
-  if (!record) return true;
+  if (!record) return null;
 
-  return record.status === "live" || record.status === "failed";
+  if (record.status === "live" || record.status === "failed") {
+    return record.status;
+  }
+
+  return null;
 }
 
 const MAX_EMPTY_READS = 120;
@@ -114,10 +125,10 @@ export async function* streamDeploymentLogs(
 
       // Every 6 empty reads (~30 seconds), check if deployment is terminal
       if (emptyReads % 6 === 0) {
-        const terminal = await isDeploymentTerminal(internalId);
+        const terminalStatus = await getDeploymentTerminalStatus(internalId);
 
-        if (terminal) {
-          yield { type: "complete", status: "live" };
+        if (terminalStatus) {
+          yield { type: "complete", status: terminalStatus };
           return;
         }
       }
@@ -143,9 +154,9 @@ export async function* streamDeploymentLogs(
   }
 
   // Safety: if we've exhausted empty reads, check DB status and close
-  const terminal = await isDeploymentTerminal(internalId);
+  const terminalStatus = await getDeploymentTerminalStatus(internalId);
   yield {
     type: "complete",
-    status: terminal ? "live" : "failed",
+    status: terminalStatus ?? "failed",
   };
 }
