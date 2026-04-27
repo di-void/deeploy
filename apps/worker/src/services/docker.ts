@@ -25,6 +25,7 @@ export async function runContainer(
   const container = await docker.createContainer({
     name,
     Image: imageTag,
+    Env: [`HOST=0.0.0.0`, `PORT=${appPort}`],
     ExposedPorts: { [`${appPort}/tcp`]: {} },
     HostConfig: {
       NetworkMode: network,

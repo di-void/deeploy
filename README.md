@@ -59,6 +59,9 @@ Server-side MinIO environment variables:
 
 - `MINIO_ENDPOINT`
 - `MINIO_PORT`
+- `MINIO_PUBLIC_ENDPOINT`
+- `MINIO_PUBLIC_PORT`
+- `MINIO_PUBLIC_USE_SSL`
 - `MINIO_USE_SSL`
 - `MINIO_ACCESS_KEY`
 - `MINIO_SECRET_KEY`
@@ -69,6 +72,9 @@ Default local Docker Compose values:
 
 - `MINIO_ENDPOINT=minio`
 - `MINIO_PORT=9000`
+- `MINIO_PUBLIC_ENDPOINT=localhost`
+- `MINIO_PUBLIC_PORT=9000`
+- `MINIO_PUBLIC_USE_SSL=false`
 - `MINIO_USE_SSL=false`
 - `MINIO_ACCESS_KEY=minioadmin`
 - `MINIO_SECRET_KEY=minioadmin`
@@ -78,7 +84,7 @@ Default local Docker Compose values:
 ZIP upload flow overview:
 
 1. The web app requests a presigned PUT URL from the server.
-2. The browser uploads the ZIP directly to MinIO.
+2. Server signs URL with public MinIO host, so browser uploads to `localhost:9000` while containers still use internal `minio:9000`.
 3. The web app finalizes the deployment by creating the deployment row in Postgres.
 4. If deployment creation fails after a successful upload, the client immediately calls a cleanup mutation to delete the orphaned object.
 

@@ -83,6 +83,12 @@ async function processDeployJob(job: Job<DeployJobPayload>) {
 
     logWorkerEvent("Marking deployment live", { deploymentId, deployUrl });
     await markDeploymentLive(deployment, deployUrl);
+    await appendDeploymentLog(
+      deploymentId,
+      "deploy",
+      "success",
+      `Deployment is live at ${deployUrl}`,
+    );
     await publishCompletionSignal(redisClient, deploymentId, "live");
 
     try {

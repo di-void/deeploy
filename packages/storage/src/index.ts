@@ -17,6 +17,9 @@ export type ObjectStorageConfig = {
   endpoint: string;
   logsBucket: string;
   port: number;
+  publicEndpoint?: string;
+  publicPort?: number;
+  publicUseSsl?: boolean;
   secretKey: string;
   uploadBucket: string;
   useSsl: boolean;
@@ -64,6 +67,14 @@ function buildStorageEndpoint(config: ObjectStorageConfig) {
   return `${protocol}://${config.endpoint}:${config.port}`;
 }
 
+function buildPublicStorageEndpoint(config: ObjectStorageConfig) {
+  const protocol = (config.publicUseSsl ?? config.useSsl) ? "https" : "http";
+  const endpoint = config.publicEndpoint ?? config.endpoint;
+  const port = config.publicPort ?? config.port;
+
+  return `${protocol}://${endpoint}:${port}`;
+}
+
 function getSafeFilename(filename: string) {
   const baseName = filename.split(/[\\/]/).pop()?.trim() ?? "";
   const sanitized = baseName
@@ -102,9 +113,18 @@ export function buildDeploymentObjectKey(filename: string, now = new Date()) {
 }
 
 export function createObjectStorageService(config: ObjectStorageConfig) {
-  const client = new S3Client({
+  const internalClient = new S3Client({
     region: MINIO_REGION,
     endpoint: buildStorageEndpoint(config),
+    forcePathStyle: true,
+    credentials: {
+      accessKeyId: config.accessKey,
+      secretAccessKey: config.secretKey,
+    },
+  });
+  const publicClient = new S3Client({
+    region: MINIO_REGION,
+    endpoint: buildPublicStorageEndpoint(config),
     forcePathStyle: true,
     credentials: {
       accessKeyId: config.accessKey,
@@ -126,7 +146,7 @@ export function createObjectStorageService(config: ObjectStorageConfig) {
         Bucket: config.uploadBucket,
         Key: objectKey,
       });
-      const uploadUrl = await getSignedUrl(client, command, {
+      const uploadUrl = await getSignedUrl(publicClient, command, {
         expiresIn: expiresInSeconds,
       });
 
@@ -138,7 +158,7 @@ export function createObjectStorageService(config: ObjectStorageConfig) {
       };
     },
     async deleteObject(objectKey: string) {
-      await client.send(
+      await internalClient.send(
         new DeleteObjectCommand({
           Bucket: config.uploadBucket,
           Key: objectKey,
@@ -146,7 +166,7 @@ export function createObjectStorageService(config: ObjectStorageConfig) {
       );
     },
     async downloadUploadedObject(objectKey: string): Promise<DownloadedObject> {
-      const response = await client.send(
+      const response = await internalClient.send(
         new GetObjectCommand({
           Bucket: config.uploadBucket,
           Key: objectKey,
@@ -174,7 +194,7 @@ export function createObjectStorageService(config: ObjectStorageConfig) {
           ? Buffer.byteLength(body)
           : body.byteLength);
 
-      const response = await client.send(
+      const response = await internalClient.send(
         new PutObjectCommand({
           Bucket: config.artifactBucket,
           Key: objectKey,
@@ -203,7 +223,7 @@ export function createObjectStorageService(config: ObjectStorageConfig) {
       const sizeBytes =
         typeof body === "string" ? Buffer.byteLength(body) : body.byteLength;
 
-      await client.send(
+      await internalClient.send(
         new PutObjectCommand({
           Bucket: config.logsBucket,
           Key: objectKey,
@@ -221,7 +241,7 @@ export function createObjectStorageService(config: ObjectStorageConfig) {
       };
     },
     async downloadLogFile(objectKey: string): Promise<DownloadedObject> {
-      const response = await client.send(
+      const response = await internalClient.send(
         new GetObjectCommand({
           Bucket: config.logsBucket,
           Key: objectKey,
@@ -238,7 +258,7 @@ export function createObjectStorageService(config: ObjectStorageConfig) {
       };
     },
     async downloadBuildArtifact(objectKey: string): Promise<DownloadedObject> {
-      const response = await client.send(
+      const response = await internalClient.send(
         new GetObjectCommand({
           Bucket: config.artifactBucket,
           Key: objectKey,

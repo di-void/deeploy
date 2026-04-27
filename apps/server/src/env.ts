@@ -12,7 +12,13 @@ export const env = createEnv({
     MINIO_ENDPOINT: z.string().min(1),
     MINIO_LOGS_BUCKET: z.string().min(1).default("deeploy-logs"),
     MINIO_PORT: z.coerce.number().int().positive().default(9000),
+    MINIO_PUBLIC_ENDPOINT: z.string().min(1).optional(),
+    MINIO_PUBLIC_PORT: z.coerce.number().int().positive().optional(),
     MINIO_SECRET_KEY: z.string().min(1),
+    MINIO_PUBLIC_USE_SSL: z
+      .enum(["true", "false"])
+      .optional()
+      .transform((value) => (value === undefined ? undefined : value === "true")),
     MINIO_USE_SSL: z
       .enum(["true", "false"])
       .default("false")

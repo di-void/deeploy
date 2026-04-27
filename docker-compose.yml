@@ -78,6 +78,9 @@ services:
       MINIO_ENDPOINT: minio
       MINIO_LOGS_BUCKET: deeploy-logs
       MINIO_PORT: 9000
+      MINIO_PUBLIC_ENDPOINT: localhost
+      MINIO_PUBLIC_PORT: 9000
+      MINIO_PUBLIC_USE_SSL: "false"
       MINIO_SECRET_KEY: minioadmin
       MINIO_USE_SSL: "false"
       PORT: 4000

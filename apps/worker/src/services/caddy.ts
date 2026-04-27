@@ -1,11 +1,33 @@
-import { env } from "../env.js";
+const CADDY_SERVER_ID = "srv0";
+const ROUTES_PATH = `/config/apps/http/servers/${CADDY_SERVER_ID}/routes`;
 
-export async function addRoute(
+type CaddyRoute = {
+  "@id": string;
+  match: Array<{ host: string[] }>;
+  handle: Array<{
+    handler: "reverse_proxy";
+    upstreams: Array<{ dial: string }>;
+  }>;
+};
+
+type CaddyServerConfig = {
+  routes?: unknown;
+};
+
+type FetchLike = typeof fetch;
+type HeaderMap = Record<string, string>;
+
+function createOriginHeader(adminUrl: URL) {
+  return `http://localhost:${adminUrl.port}`;
+}
+
+function createRoute(
   deploymentId: string,
   containerName: string,
   appPort: number,
-): Promise<void> {
-  const route = {
+): CaddyRoute {
+  return {
+    "@id": `deployment-${deploymentId}`,
     match: [{ host: [`${deploymentId}.localhost`] }],
     handle: [
       {
@@ -14,27 +36,137 @@ export async function addRoute(
       },
     ],
   };
+}
 
-  const adminUrl = new URL(env.CADDY_ADMIN_URL);
+function createHeaders(adminUrl: URL, extraHeaders?: HeaderMap) {
+  return {
+    "Content-Type": "application/json",
+    Origin: createOriginHeader(adminUrl),
+    ...extraHeaders,
+  };
+}
 
-  const response = await fetch(
-    `${env.CADDY_ADMIN_URL}/config/apps/http/servers/srv0/routes`,
-    {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        // Caddy admin API requires an Origin header matching its listen address.
-        // Node fetch doesn't set one, so we provide it explicitly.
-        "Origin": `http://localhost:${adminUrl.port}`,
-      },
-      body: JSON.stringify(route),
-    },
+async function readResponseText(response: Response) {
+  try {
+    return await response.text();
+  } catch {
+    return "";
+  }
+}
+
+async function throwCaddyError(
+  response: Response,
+  method: string,
+  path: string,
+  routesState: "missing" | "present" | "unknown",
+) {
+  const body = await readResponseText(response);
+  throw new Error(
+    `Caddy admin API error ${response.status} on ${method} ${path} (routes ${routesState}): ${body}`,
   );
+}
+
+async function getServerConfig(
+  adminUrl: URL,
+  fetchImpl: FetchLike,
+): Promise<{ etag: string | null; server: CaddyServerConfig }> {
+  const path = `/config/apps/http/servers/${CADDY_SERVER_ID}`;
+  const response = await fetchImpl(`${adminUrl.origin}${path}`, {
+    method: "GET",
+    headers: {
+      Origin: createOriginHeader(adminUrl),
+    },
+  });
 
   if (!response.ok) {
-    const body = await response.text();
-    throw new Error(
-      `Caddy admin API error ${response.status}: ${body}`,
+    await throwCaddyError(response, "GET", path, "unknown");
+  }
+
+  return {
+    etag: response.headers.get("Etag"),
+    server: (await response.json()) as CaddyServerConfig,
+  };
+}
+
+function hasRoutesArray(server: CaddyServerConfig) {
+  return Array.isArray(server.routes);
+}
+
+async function mutateRoutes(
+  adminUrl: URL,
+  fetchImpl: FetchLike,
+  route: CaddyRoute,
+  options: {
+    etag: string | null;
+    method: "PATCH" | "POST" | "PUT";
+    path: string;
+    routesState: "missing" | "present";
+  },
+) {
+  const response = await fetchImpl(`${adminUrl.origin}${options.path}`, {
+    method: options.method,
+    headers: createHeaders(adminUrl, options.etag ? { "If-Match": options.etag } : undefined),
+    body: JSON.stringify(options.method === "POST" ? route : [route]),
+  });
+
+  if (!response.ok) {
+    await throwCaddyError(
+      response,
+      options.method,
+      options.path,
+      options.routesState,
     );
   }
 }
+
+export async function addRoute(
+  deploymentId: string,
+  containerName: string,
+  appPort: number,
+  fetchImpl: FetchLike = fetch,
+): Promise<void> {
+  const { env } = await import("../env.js");
+  await addRouteForAdminUrl(
+    new URL(env.CADDY_ADMIN_URL),
+    deploymentId,
+    containerName,
+    appPort,
+    fetchImpl,
+  );
+}
+
+export async function addRouteForAdminUrl(
+  adminUrl: URL,
+  deploymentId: string,
+  containerName: string,
+  appPort: number,
+  fetchImpl: FetchLike = fetch,
+): Promise<void> {
+  const route = createRoute(deploymentId, containerName, appPort);
+  const { etag, server } = await getServerConfig(adminUrl, fetchImpl);
+
+  if (hasRoutesArray(server)) {
+    await mutateRoutes(adminUrl, fetchImpl, route, {
+      etag,
+      method: "POST",
+      path: ROUTES_PATH,
+      routesState: "present",
+    });
+    return;
+  }
+
+  await mutateRoutes(adminUrl, fetchImpl, route, {
+    etag,
+    method: "PUT",
+    path: ROUTES_PATH,
+    routesState: "missing",
+  });
+}
+
+export {
+  CADDY_SERVER_ID,
+  ROUTES_PATH,
+  createOriginHeader,
+  createRoute,
+  hasRoutesArray,
+};
