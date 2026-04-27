@@ -189,9 +189,10 @@ export function UploadPage() {
   }
 
   return (
-    <div className="flex flex-1 overflow-y-auto bg-bg">
-      <div className="mx-auto flex w-full max-w-6xl flex-1 flex-col px-8 py-10 max-[980px]:px-5 max-[640px]:px-4 max-[640px]:py-6">
-        <div className="grid gap-10 lg:grid-cols-[minmax(0,1.15fr)_minmax(320px,0.85fr)] lg:items-start">
+    <div className="flex flex-1 items-start justify-center overflow-y-auto bg-bg">
+      <div className="w-full max-w-xl px-8 py-12 max-[640px]:px-4 max-[640px]:py-8">
+        <div>
+          <h1 className="mb-6 font-display text-[20px] font-semibold">New Deployment</h1>
           <section className="border border-border bg-[linear-gradient(180deg,rgba(25,23,20,1)_0%,rgba(17,16,14,1)_100%)] p-7 max-[640px]:p-5">
             <UploadSourceToggle
               mode={mode}
