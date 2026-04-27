@@ -59,7 +59,7 @@ export async function readLogEntries(
   deploymentId: string,
   lastId = "0-0",
   blockMs = 5000,
-): Promise<StreamLogEntry[]> {
+) {
   const key = streamKeyForDeployment(deploymentId);
 
   const result = await redis.xread(

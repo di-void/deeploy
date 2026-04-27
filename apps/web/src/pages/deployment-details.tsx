@@ -1,8 +1,6 @@
-import { useEffect, useRef, useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { Link, getRouteApi } from "@tanstack/react-router";
-
-import type { DeploymentLogItem } from "@deeploy/api";
 
 import { ReadOnlyField } from "../components/field";
 import {
@@ -14,6 +12,7 @@ import {
 import { SidebarSection } from "../components/sidebar";
 import { deploymentStatusLabel } from "../lib/deployments";
 import { trpcClient } from "../trpc";
+import { useLogStream } from "../hooks/stream";
 
 const deploymentDetailsRouteApi = getRouteApi("/deployments/$deploymentId");
 
@@ -24,60 +23,6 @@ const logMessageClassNames = {
   error: "text-error",
   info: "text-info",
 } as const;
-
-function useLogStream(deploymentId: string, isActive: boolean) {
-  const [logs, setLogs] = useState<DeploymentLogItem[]>([]);
-  const [buildComplete, setBuildComplete] = useState(false);
-  const [finalStatus, setFinalStatus] = useState<"live" | "failed" | null>(
-    null,
-  );
-  const queryClient = useQueryClient();
-  const unsubscribeRef = useRef<(() => void) | null>(null);
-
-  useEffect(() => {
-    if (!isActive) {
-      setLogs([]);
-      setBuildComplete(false);
-      setFinalStatus(null);
-    }
-  }, [deploymentId, isActive]);
-
-  useEffect(() => {
-    if (!isActive) {
-      return;
-    }
-
-    const subscription = trpcClient.deployments.logStream.subscribe(
-      { deploymentId },
-      {
-        onData: (event) => {
-          if (event.type === "log") {
-            setLogs((current) => [...current, event.data]);
-            return;
-          }
-
-          setBuildComplete(true);
-          setFinalStatus(event.status);
-          queryClient.invalidateQueries({
-            queryKey: ["deployment", deploymentId],
-          });
-        },
-        onError: (error) => {
-          console.error("Log stream error:", error);
-        },
-      },
-    );
-
-    unsubscribeRef.current = () => subscription.unsubscribe();
-
-    return () => {
-      unsubscribeRef.current?.();
-      unsubscribeRef.current = null;
-    };
-  }, [deploymentId, isActive, queryClient]);
-
-  return { logs, buildComplete, finalStatus };
-}
 
 export function DeploymentDetailsPage() {
   const { deploymentId } = deploymentDetailsRouteApi.useParams();
@@ -94,18 +39,20 @@ export function DeploymentDetailsPage() {
   const isActive =
     deployment?.status === "building" || deployment?.status === "queued";
 
-  const { logs: streamedLogs, buildComplete, finalStatus } = useLogStream(
-    deploymentId,
-    isActive,
-  );
+  const {
+    logs: streamedLogs,
+    buildComplete,
+    finalStatus,
+  } = useLogStream(deploymentId, isActive);
 
-  const displayStatus = buildComplete && finalStatus
-    ? finalStatus === "live"
-      ? "Live"
-      : "Failed"
-    : deployment
-      ? deploymentStatusLabel[deployment.status]
-      : "";
+  const displayStatus =
+    buildComplete && finalStatus
+      ? finalStatus === "live"
+        ? "Live"
+        : "Failed"
+      : deployment
+        ? deploymentStatusLabel[deployment.status]
+        : "";
 
   const logsToRender = deployment
     ? isActive
@@ -149,14 +96,14 @@ export function DeploymentDetailsPage() {
         <PageContent>
           <PageHeader
             title="Deployment Not Found"
-            aside={(
+            aside={
               <Link
                 to="/deployments"
                 className="border border-border-dark px-2.5 py-1 tracking-[0.05em] text-ink-mid transition-colors hover:border-ink hover:bg-ink hover:text-bg"
               >
                 Back to deployments
               </Link>
-            )}
+            }
           />
 
           <div className="flex h-full flex-col items-center justify-center gap-2 text-center text-ink-light">
@@ -191,9 +138,16 @@ export function DeploymentDetailsPage() {
       </PageSidebar>
 
       <PageContent>
-        <PageHeader title="Build Logs" meta={deployment.id} aside={displayStatus} />
+        <PageHeader
+          title="Build Logs"
+          meta={deployment.id}
+          aside={displayStatus}
+        />
 
-        <div ref={scrollRef} className="log-scrollbar flex flex-1 flex-col gap-4 overflow-y-auto px-7 py-6 max-[640px]:px-[18px]">
+        <div
+          ref={scrollRef}
+          className="log-scrollbar flex flex-1 flex-col gap-0.5 overflow-x-hidden overflow-y-auto px-7 py-6 max-[640px]:px-[18px]"
+        >
           {logsToRender.map((log, index) => (
             <div
               key={`${deployment.id}-${log.time}-${log.step}-${index}`}
@@ -201,7 +155,9 @@ export function DeploymentDetailsPage() {
             >
               <span className="text-ink-light">{log.time}</span>
               <span className="text-ink-mid">{log.step}</span>
-              <span className={logMessageClassNames[log.cls]}>{log.msg}</span>
+              <span className={`${logMessageClassNames[log.cls]} break-all`}>
+                {log.msg}
+              </span>
             </div>
           ))}
 

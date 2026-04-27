@@ -82,9 +82,7 @@ async function getDeploymentTerminalStatus(
 
 const MAX_EMPTY_READS = 120;
 
-export async function* streamDeploymentLogs(
-  deploymentId: string,
-): AsyncGenerator<DeploymentLogEvent> {
+export async function* streamDeploymentLogs(deploymentId: string) {
   const internalId = await resolveInternalDeploymentId(deploymentId);
 
   if (!internalId) {

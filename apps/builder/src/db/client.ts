@@ -6,7 +6,7 @@ import * as schema from "@deeploy/db";
 import { env } from "../env.js";
 
 export const dbClient = postgres(env.DATABASE_URL, {
-  max: 4,
+  max: 1,
   prepare: false,
 });
 

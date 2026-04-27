@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-
 import { desc, eq } from "drizzle-orm";
 
 import type {
@@ -156,14 +155,6 @@ export async function createZipDeployment(
       });
     });
 
-    await appendStreamLog(
-      deploymentId,
-      "upload",
-      "info",
-      `Upload finalized for ${input.originalFilename}`,
-      now.toISOString(),
-    );
-
     try {
       await buildQueue.add("build:zip", jobPayload, {
         jobId: deploymentId,
@@ -173,7 +164,7 @@ export async function createZipDeployment(
         deploymentId,
         "queue",
         "info",
-        `Build job queued for ${input.originalFilename}`,
+        "Enqueued Build job",
       );
     } catch (error) {
       const failedAt = new Date();
@@ -254,25 +245,12 @@ export async function createGitDeployment(
     });
   });
 
-  await appendStreamLog(
-    deploymentId,
-    "queue",
-    "info",
-    `Repository intake finalized for ${normalizedUrl}`,
-    now.toISOString(),
-  );
-
   try {
     await buildQueue.add("build:git", jobPayload, {
       jobId: deploymentId,
     });
 
-    await appendStreamLog(
-      deploymentId,
-      "queue",
-      "info",
-      `Build job queued for ${normalizedUrl}`,
-    );
+    await appendStreamLog(deploymentId, "queue", "info", "Enqueued Build job");
   } catch (error) {
     const failedAt = new Date();
     const errorMessage =
@@ -322,8 +300,10 @@ export async function getDeploymentById(deploymentId: string) {
   let logs: DeploymentLogItem[];
 
   if (record.logFileObjectKey && record.logFileBucket) {
-    // Fetch archived logs from MinIO
-    const logFile = await storageService.downloadLogFile(record.logFileObjectKey);
+    // Fetch archived logs from object storage
+    const logFile = await storageService.downloadLogFile(
+      record.logFileObjectKey,
+    );
     const content = logFile.body.toString("utf-8");
 
     logs = content
@@ -338,7 +318,9 @@ export async function getDeploymentById(deploymentId: string) {
           message: string;
         };
 
-        return toDeploymentLogItem(normalizeArchivedDeploymentLogRecord(parsed));
+        return toDeploymentLogItem(
+          normalizeArchivedDeploymentLogRecord(parsed),
+        );
       });
   } else {
     logs = await getCurrentDeploymentLogs(record.id);
