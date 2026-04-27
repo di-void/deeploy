@@ -1,93 +1,113 @@
-# Deeploy Monorepo
+# Deeploy
 
-Monorepo scaffold for a miniature railway-like code intake platform built with tRPC, Fastify, TanStack Router, TanStack Query, Tailwind CSS, Vite, and React.
+Deeploy is a small deployment platform for user-submitted web apps. It accepts either a ZIP upload or a public GitHub repository URL, builds the project into an OCI image, starts it in Docker, and exposes it on a per-deployment localhost subdomain.
 
-## Apps
+## What the repo contains
 
-- `apps/web`: React client with TanStack Router and Query
-- `apps/server`: Fastify server exposing tRPC endpoints
+- `apps/web`: React + Vite UI for creating deployments and viewing deployment status/logs
+- `apps/server`: Fastify + tRPC API for submission intake, deployment records, uploads, and log streaming
+- `apps/builder`: BullMQ worker that fetches source code, runs Railpack + BuildKit, and uploads build artifacts
+- `apps/worker`: BullMQ worker that loads built images into Docker, starts containers, and registers Caddy routes
+- `packages/api`: shared tRPC router and DTO types
+- `packages/build`: shared deployment/build helpers
+- `packages/db`: Drizzle schema and shared DB types
+- `packages/redis-streams`: Redis helpers for streaming/completion signals
+- `packages/storage`: S3-compatible storage helpers used with MinIO
 
-## Packages
+## Current deployment flow
 
-- `packages/api`: Shared tRPC router, procedures, and schemas
-- `packages/typescript-config`: Shared TypeScript configuration
+1. A user submits either a `.zip` file or a public GitHub repo URL in the web app.
+2. ZIP uploads are written to a private MinIO bucket through a presigned upload URL.
+3. The server creates a deployment record in Postgres and enqueues a build job in Redis/BullMQ.
+4. The builder downloads the source, resolves GitHub metadata when needed, runs Railpack, and produces an OCI image tarball with BuildKit.
+5. The built artifact is uploaded to MinIO.
+6. The deploy worker loads the image into Docker, starts the container, and registers a Caddy reverse-proxy route.
+7. The deployment becomes reachable at `http://<deployment-id>.localhost`.
 
-## Commands
+## Runtime dependencies
 
-```bash
-pnpm install
-pnpm dev
-pnpm build
-pnpm typecheck
-```
+The full stack depends on:
 
-## Docker Compose
+- Postgres for deployment state and logs
+- Redis for BullMQ queues and streaming signals
+- MinIO for uploaded source archives, OCI artifacts, and archived logs
+- Docker for running deployed apps
+- Caddy admin API for dynamic reverse-proxy routes
+- BuildKit + Railpack inside the builder service
 
-Bring up the full stack on a fresh machine with:
+## Local development
+
+### Full stack with Docker Compose
+
+This is the simplest way to run the project end to end:
 
 ```bash
 docker compose up --build
 ```
 
-Services:
+Default local endpoints:
 
 - Web UI: `http://localhost:3000`
-- API server: `http://localhost:4000`
+- API: `http://localhost:4000`
 - Postgres: `localhost:5432`
+- Redis: `localhost:6379`
 - MinIO API: `http://localhost:9000`
 - MinIO console: `http://localhost:9001`
+- Caddy admin API: `http://localhost:2019`
 
-The server applies Drizzle migrations and seeds the database automatically on startup, so no separate setup step is required.
-In Docker Compose this is done by running `pnpm db:migrate && pnpm db:seed` before the server starts.
+Docker Compose also provisions these private MinIO buckets:
 
-## MinIO Uploads
+- `deeploy-uploads`
+- `deeploy-artifacts`
+- `deeploy-logs`
 
-ZIP uploads are stored in a private MinIO bucket and are not exposed as public URLs.
+### Workspace commands
 
-Docker Compose provisions MinIO with:
+Install dependencies:
 
-- API port `9000`
-- Console port `9001`
-- Upload bucket `deeploy-uploads`
-- Artifact bucket `deeploy-artifacts`
+```bash
+pnpm install
+```
 
-Both buckets are created automatically by the `minio-create-buckets` service and are explicitly kept private.
+Useful top-level commands:
 
-The builder container is self-contained: it starts an embedded BuildKit daemon and talks to it over `unix:///run/buildkit/buildkitd.sock`.
+```bash
+pnpm dev
+pnpm build
+pnpm typecheck
+pnpm dev:web
+pnpm dev:server
+pnpm dev:builder
+```
 
-Server-side MinIO environment variables:
+The root `dev` script runs the workspace dev tasks through Turbo. There is no dedicated root script for `worker`; run it directly when needed:
 
-- `MINIO_ENDPOINT`
-- `MINIO_PORT`
-- `MINIO_PUBLIC_ENDPOINT`
-- `MINIO_PUBLIC_PORT`
-- `MINIO_PUBLIC_USE_SSL`
-- `MINIO_USE_SSL`
-- `MINIO_ACCESS_KEY`
-- `MINIO_SECRET_KEY`
-- `MINIO_BUCKET`
-- `MINIO_ARTIFACT_BUCKET`
+```bash
+pnpm --filter @deeploy/worker dev
+```
 
-Default local Docker Compose values:
+## Environment notes
 
-- `MINIO_ENDPOINT=minio`
-- `MINIO_PORT=9000`
-- `MINIO_PUBLIC_ENDPOINT=localhost`
-- `MINIO_PUBLIC_PORT=9000`
-- `MINIO_PUBLIC_USE_SSL=false`
-- `MINIO_USE_SSL=false`
-- `MINIO_ACCESS_KEY=minioadmin`
-- `MINIO_SECRET_KEY=minioadmin`
-- `MINIO_BUCKET=deeploy-uploads`
-- `MINIO_ARTIFACT_BUCKET=deeploy-artifacts`
+Env examples live in:
 
-ZIP upload flow overview:
+- `apps/web/.env.example`
+- `apps/server/.env.example`
+- `apps/builder/.env.example`
+- `apps/worker/.env.example`
 
-1. The web app requests a presigned PUT URL from the server.
-2. Server signs URL with public MinIO host, so browser uploads to `localhost:9000` while containers still use internal `minio:9000`.
-3. The web app finalizes the deployment by creating the deployment row in Postgres.
-4. If deployment creation fails after a successful upload, the client immediately calls a cleanup mutation to delete the orphaned object.
+Important configuration areas:
 
-Build progress is persisted in `deployment_logs` for polling. Live Redis pub/sub or SSE log streaming is intentionally out of scope for this phase.
+- `VITE_API_URL` for the web app
+- `DATABASE_URL` for server, builder, and worker
+- Redis connection settings for builder and worker
+- MinIO endpoint, credentials, and bucket names
+- `BUILDKIT_HOST` and `TEMP_WORKDIR` for the builder
+- `CADDY_ADMIN_URL`, `DOCKER_NETWORK`, and `DEPLOYED_APP_PORT` for the deploy worker
 
-Both buckets must remain private. If authenticated ZIP downloads are needed later, add a server-generated presigned download endpoint instead of storing public object URLs.
+## Project behavior worth knowing
+
+- Only `.zip` uploads are accepted for archive-based submissions.
+- Git deployments currently support public GitHub repositories.
+- ZIP uploads are capped at `500 MB`.
+- Uploaded source archives, built OCI artifacts, and archived logs are stored in private MinIO buckets.
+- Deployment logs are persisted in Postgres and streamed through the API.
