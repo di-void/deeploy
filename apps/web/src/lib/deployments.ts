@@ -1,10 +1,11 @@
-type DeploymentStatus = "queued" | "live" | "failed" | "building" | "warning";
+type DeploymentStatus = "queued" | "live" | "failed" | "building" | "deploying" | "warning";
 
 export const deploymentStatusLabel = {
   queued: "Queued",
   live: "Live",
   failed: "Failed",
   building: "Building",
+  deploying: "Deploying",
   warning: "Warning",
 } as const satisfies Record<DeploymentStatus, string>;
 
@@ -13,6 +14,7 @@ export const deploymentStatusTextClass = {
   live: "text-success",
   failed: "text-error",
   building: "text-info",
+  deploying: "text-info",
   warning: "text-warn",
 } as const satisfies Record<DeploymentStatus, string>;
 
@@ -28,7 +30,9 @@ export function getDeploymentCounts(
       .length,
     active: records.filter(
       (deployment) =>
-        deployment.status === "queued" || deployment.status === "building",
+        deployment.status === "queued" ||
+        deployment.status === "building" ||
+        deployment.status === "deploying",
     ).length,
   };
 }

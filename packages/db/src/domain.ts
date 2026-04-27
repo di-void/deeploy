@@ -1,6 +1,7 @@
 export type DeploymentStatus =
   | "queued"
   | "building"
+  | "deploying"
   | "live"
   | "failed"
   | "warning";

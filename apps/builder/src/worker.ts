@@ -11,13 +11,15 @@ import {
 import { basename, join } from "node:path";
 
 import extractZip from "extract-zip";
-import { Worker, type Job } from "bullmq";
+import { Queue, Worker, type Job } from "bullmq";
 
 import {
   BUILD_QUEUE_NAME,
+  DEPLOY_QUEUE_NAME,
   buildArtifactObjectKey,
   buildImageTag,
   type BuildJobPayload,
+  type DeployJobPayload,
 } from "@deeploy/build";
 
 import { publishCompletionSignal } from "@deeploy/redis-streams";
@@ -34,12 +36,17 @@ import {
   updateDeploymentGitMetadata,
 } from "./services/deployments.js";
 import { downloadGithubSourceArchive } from "./services/github-source.js";
+import { appendFailureLogLines } from "./services/failure-logs.js";
 import { archiveDeploymentLogs } from "./services/log-archival.js";
 import {
   analyzeAndBuildSource,
   ensureBuilderTooling,
 } from "./services/railpack.js";
 import { storageService } from "./services/storage.js";
+
+const deployQueue = new Queue<DeployJobPayload>(DEPLOY_QUEUE_NAME, {
+  connection: getBuilderQueueConnection(),
+});
 
 function logBuilderEvent(message: string, context?: Record<string, unknown>) {
   if (context) {
@@ -276,6 +283,21 @@ async function runBuildPipeline(
       imageTag,
     },
   );
+
+  const deployPayload: DeployJobPayload = {
+    deploymentId: deployment.id,
+    artifactBucket: uploadedArtifact.bucket,
+    artifactObjectKey: uploadedArtifact.key,
+    imageTag,
+  };
+
+  logBuilderEvent("Enqueuing deploy job", {
+    deploymentId: deployment.id,
+    imageTag,
+  });
+  await deployQueue.add("deploy:container", deployPayload, {
+    jobId: `deploy-${deployment.id}`,
+  });
 }
 
 async function processBuildJob(job: Job<BuildJobPayload>) {
@@ -315,22 +337,6 @@ async function processBuildJob(job: Job<BuildJobPayload>) {
     );
     const source = await prepareSource(payload, deployment.id, workspaceDir);
     await runBuildPipeline(payload, deployment, workspaceDir, source);
-
-    try {
-      await publishCompletionSignal(redisClient, deployment.id, "live");
-      await archiveDeploymentLogs(deployment.id);
-      logBuilderEvent("Archived deployment logs", {
-        deploymentId: deployment.id,
-      });
-    } catch (archivalError) {
-      console.error("[builder] Log archival failed (non-fatal)", {
-        deploymentId: deployment.id,
-        error:
-          archivalError instanceof Error
-            ? archivalError.message
-            : "Unknown archival error",
-      });
-    }
   } catch (error) {
     const message =
       error instanceof Error ? error.message : "Unknown builder failure";
@@ -341,7 +347,12 @@ async function processBuildJob(job: Job<BuildJobPayload>) {
       jobId: job.id,
     });
 
-    await appendDeploymentLog(deployment.id, "build", "error", message);
+    await appendFailureLogLines(
+      deployment.id,
+      "build",
+      message,
+      appendDeploymentLog,
+    );
     await markDeploymentFailed(
       deployment,
       payload.sourceType === "git"

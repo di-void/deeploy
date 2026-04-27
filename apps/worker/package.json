@@ -1,0 +1,32 @@
+{
+  "name": "@deeploy/worker",
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "build": "tsdown src/index.ts --format esm --out-dir dist --clean",
+    "start": "node dist/index.mjs",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@deeploy/build": "workspace:*",
+    "@deeploy/db": "workspace:*",
+    "@deeploy/redis-streams": "workspace:*",
+    "@deeploy/storage": "workspace:*",
+    "@t3-oss/env-core": "latest",
+    "bullmq": "^5.61.0",
+    "dockerode": "^4.0.4",
+    "dotenv": "^17.4.2",
+    "drizzle-orm": "^0.45.2",
+    "postgres": "^3.4.9",
+    "zod": "^3.24.4"
+  },
+  "devDependencies": {
+    "@deeploy/typescript-config": "workspace:*",
+    "@types/dockerode": "^3.3.38",
+    "@types/node": "^24.6.0",
+    "tsdown": "latest",
+    "tsx": "^4.20.6",
+    "typescript": "^5.9.3"
+  }
+}

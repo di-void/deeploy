@@ -1,4 +1,12 @@
 export const BUILD_QUEUE_NAME = "build-jobs";
+export const DEPLOY_QUEUE_NAME = "deploy-jobs";
+
+export type DeployJobPayload = {
+  deploymentId: string;
+  artifactBucket: string;
+  artifactObjectKey: string;
+  imageTag: string;
+};
 
 export {
   formatDeploymentLogTime,

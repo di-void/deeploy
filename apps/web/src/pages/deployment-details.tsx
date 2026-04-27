@@ -37,7 +37,9 @@ export function DeploymentDetailsPage() {
   });
 
   const isActive =
-    deployment?.status === "building" || deployment?.status === "queued";
+    deployment?.status === "building" ||
+    deployment?.status === "queued" ||
+    deployment?.status === "deploying";
 
   const {
     logs: streamedLogs,
@@ -125,6 +127,19 @@ export function DeploymentDetailsPage() {
           <ReadOnlyField label="Status" value={displayStatus} />
           <ReadOnlyField label="Branch" value={deployment.branch} />
           <ReadOnlyField label="Duration" value={deployment.duration} />
+          {deployment.status === "live" && deployment.url && deployment.url !== "-" && (
+            <div className="flex flex-col gap-1">
+              <span className="text-[11px] tracking-[0.08em] text-ink-light">URL</span>
+              <a
+                href={deployment.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="break-all text-[12px] text-info underline underline-offset-2 hover:opacity-75"
+              >
+                {deployment.url}
+              </a>
+            </div>
+          )}
         </SidebarSection>
 
         <div className="mt-auto px-7 py-6 max-[640px]:px-[18px]">
@@ -155,7 +170,9 @@ export function DeploymentDetailsPage() {
             >
               <span className="text-ink-light">{log.time}</span>
               <span className="text-ink-mid">{log.step}</span>
-              <span className={`${logMessageClassNames[log.cls]} break-all`}>
+              <span
+                className={`${logMessageClassNames[log.cls]} whitespace-pre-wrap break-words`}
+              >
                 {log.msg}
               </span>
             </div>
@@ -165,9 +182,11 @@ export function DeploymentDetailsPage() {
             <div className="flex items-center gap-2 py-1 text-[11px] text-ink-light">
               <span className="inline-block h-1.5 w-1.5 animate-pulse rounded-full bg-info" />
               <span>
-                {logsToRender.length > 0
-                  ? `${logsToRender[logsToRender.length - 1]?.step ?? "building"}...`
-                  : "waiting for build worker..."}
+                {deployment?.status === "deploying"
+                  ? "deploying container..."
+                  : logsToRender.length > 0
+                    ? `${logsToRender[logsToRender.length - 1]?.step ?? "building"}...`
+                    : "waiting for build worker..."}
               </span>
             </div>
           )}

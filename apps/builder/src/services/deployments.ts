@@ -114,12 +114,10 @@ export async function markDeploymentSuccess(
   summary: string,
   artifact: DeploymentArtifactMetadata,
 ) {
-  const now = new Date();
-
   await db
     .update(deployments)
     .set({
-      status: "live",
+      status: "deploying",
       summary,
       artifactBucket: artifact.artifactBucket,
       artifactContentType: artifact.artifactContentType,
@@ -127,9 +125,7 @@ export async function markDeploymentSuccess(
       artifactSizeBytes: artifact.artifactSizeBytes,
       imageTag: artifact.imageTag,
       imageDigest: artifact.imageDigest ?? null,
-      finishedAt: now,
-      durationMs: now.getTime() - deployment.startedAt.getTime(),
-      updatedAt: now,
+      updatedAt: new Date(),
     })
     .where(eq(deployments.id, deployment.id));
 }

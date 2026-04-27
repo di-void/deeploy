@@ -92,8 +92,7 @@ export async function analyzeAndBuildSource(
     env: buildkitEnv,
     logPrefix: "[builder:buildctl build]",
     onLine: deploymentId
-      ? (line, stream) => {
-          if (stream !== "stderr") return;
+      ? (line) => {
           for (const message of buildkitLogProcessor?.handleLine(line) ?? []) {
             streamBuildLog(deploymentId, "build", "info", message).catch(
               () => {},

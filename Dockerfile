@@ -11,6 +11,7 @@ COPY package.json pnpm-lock.yaml pnpm-workspace.yaml turbo.json tsconfig.json ./
 COPY apps/server/package.json apps/server/package.json
 COPY apps/builder/package.json apps/builder/package.json
 COPY apps/web/package.json apps/web/package.json
+COPY apps/worker/package.json apps/worker/package.json
 COPY packages/api/package.json packages/api/package.json
 COPY packages/build/package.json packages/build/package.json
 COPY packages/redis-streams/package.json packages/redis-streams/package.json
@@ -27,6 +28,10 @@ RUN pnpm build
 FROM workspace-build AS builder-deploy
 
 RUN pnpm deploy --filter @deeploy/builder --prod --legacy /out
+
+FROM workspace-build AS worker-deploy
+
+RUN pnpm deploy --filter @deeploy/worker --prod --legacy /out
 
 FROM moby/buildkit:v0.25.1 AS buildkit-tools
 
@@ -88,6 +93,17 @@ RUN chmod +x /app/scripts/container-entrypoint.sh \
 EXPOSE 4100
 
 CMD ["sh", "scripts/container-entrypoint.sh"]
+
+# WORKER
+FROM node:24-slim AS worker
+
+WORKDIR /app
+
+COPY --from=worker-deploy /out /app
+
+EXPOSE 4200
+
+CMD ["node", "dist/index.mjs"]
 
 # WEB
 FROM node:24-alpine AS web

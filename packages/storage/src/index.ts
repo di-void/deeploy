@@ -237,5 +237,22 @@ export function createObjectStorageService(config: ObjectStorageConfig) {
         sizeBytes: response.ContentLength ?? null,
       };
     },
+    async downloadBuildArtifact(objectKey: string): Promise<DownloadedObject> {
+      const response = await client.send(
+        new GetObjectCommand({
+          Bucket: config.artifactBucket,
+          Key: objectKey,
+        }),
+      );
+
+      return {
+        body: await readBodyToBuffer(response.Body),
+        bucket: config.artifactBucket,
+        contentType: response.ContentType ?? null,
+        etag: response.ETag ?? null,
+        key: objectKey,
+        sizeBytes: response.ContentLength ?? null,
+      };
+    },
   };
 }

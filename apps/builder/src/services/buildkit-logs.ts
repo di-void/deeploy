@@ -46,7 +46,9 @@ export function createBuildkitLogProcessor() {
 }
 
 export function classifyBuildkitLine(line: string): BuildkitEvent {
-  if (line.length === 0) {
+  const trimmedLine = line.trim();
+
+  if (trimmedLine.length === 0) {
     return { kind: "drop" };
   }
 
@@ -91,6 +93,10 @@ export function classifyBuildkitLine(line: string): BuildkitEvent {
     return /warn|error/i.test(content)
       ? { kind: "visible", message: content }
       : { kind: "drop" };
+  }
+
+  if (/^error:/i.test(trimmedLine) || /^failed to solve:/i.test(trimmedLine)) {
+    return { kind: "visible", message: trimmedLine };
   }
 
   return { kind: "drop" };

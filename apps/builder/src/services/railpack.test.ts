@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
+import { appendFailureLogLines, splitFailureLogLines } from "./failure-logs.js";
 import {
   classifyBuildkitLine,
   createBuildkitLogProcessor,
@@ -49,4 +50,74 @@ test("drops transfer progress noise", () => {
     classifyBuildkitLine("#3 sha256:abc123 12.50MB / 45.12MB"),
     { kind: "drop" },
   );
+});
+
+test("keeps unprefixed buildkit failure summaries visible", () => {
+  assert.deepEqual(classifyBuildkitLine("ERROR: failed to solve: process exited 1"), {
+    kind: "visible",
+    message: "ERROR: failed to solve: process exited 1",
+  });
+  assert.deepEqual(classifyBuildkitLine("failed to solve: rpc error: code = Unknown"), {
+    kind: "visible",
+    message: "failed to solve: rpc error: code = Unknown",
+  });
+});
+
+test("handles visible build output from mixed streams the same way", () => {
+  const processor = createBuildkitLogProcessor();
+
+  assert.deepEqual(processor.handleLine("#1 [1/2] RUN pnpm install"), [
+    "[1/2] RUN pnpm install",
+  ]);
+  assert.deepEqual(processor.handleLine("ERROR: failed to solve: process exited 1"), [
+    "ERROR: failed to solve: process exited 1",
+  ]);
+});
+
+test("splits multiline command failure into ordered log lines", async () => {
+  const calls: Array<{
+    deploymentId: string;
+    level: string;
+    message: string;
+    step: string;
+  }> = [];
+
+  assert.deepEqual(
+    splitFailureLogLines("Command failed: pnpm build\nsrc/main.ts:12:1 error\nBuild exited"),
+    [
+      "Command failed: pnpm build",
+      "src/main.ts:12:1 error",
+      "Build exited",
+    ],
+  );
+
+  await appendFailureLogLines(
+    "dep_123",
+    "build",
+    "Command failed: pnpm build\nsrc/main.ts:12:1 error\nBuild exited",
+    async (deploymentId, step, level, message) => {
+      calls.push({ deploymentId, level, message, step });
+    },
+  );
+
+  assert.deepEqual(calls, [
+    {
+      deploymentId: "dep_123",
+      level: "error",
+      message: "Command failed: pnpm build",
+      step: "build",
+    },
+    {
+      deploymentId: "dep_123",
+      level: "error",
+      message: "src/main.ts:12:1 error",
+      step: "build",
+    },
+    {
+      deploymentId: "dep_123",
+      level: "error",
+      message: "Build exited",
+      step: "build",
+    },
+  ]);
 });

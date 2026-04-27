@@ -119,6 +119,50 @@ services:
     volumes:
       - buildkit-data:/var/lib/buildkit
 
+  caddy:
+    image: caddy:2-alpine
+    ports:
+      - "80:80"
+      - "2019:2019"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+
+  worker:
+    build:
+      context: .
+      target: worker
+    depends_on:
+      redis:
+        condition: service_started
+      postgres:
+        condition: service_healthy
+      minio-create-buckets:
+        condition: service_completed_successfully
+      caddy:
+        condition: service_started
+    environment:
+      CADDY_ADMIN_URL: http://caddy:2019
+      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/deeploy
+      DEPLOYED_APP_PORT: 3000
+      DOCKER_NETWORK: deeploy_default
+      HOST: 0.0.0.0
+      MINIO_ACCESS_KEY: minioadmin
+      MINIO_ARTIFACT_BUCKET: deeploy-artifacts
+      MINIO_ENDPOINT: minio
+      MINIO_LOGS_BUCKET: deeploy-logs
+      MINIO_PORT: 9000
+      MINIO_SECRET_KEY: minioadmin
+      MINIO_USE_SSL: "false"
+      PORT: 4200
+      REDIS_DB: 0
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      TEMP_WORKDIR: /tmp/deeploy-worker
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+
   web:
     build:
       context: .
@@ -132,5 +176,7 @@ services:
 
 volumes:
   buildkit-data:
+  caddy-data:
+  caddy-config:
   postgres-data:
   minio-data:
